@@ -566,7 +566,7 @@ export default function AgentPage() {
 const STATUS_LINES: Record<string, { icon: typeof CircleCheck; text: string; tone: string }> = {
   completed: { icon: CircleCheck, text: 'Done and verified in Excel', tone: 'text-xelora-green' },
   completed_with_warnings: { icon: TriangleAlert, text: 'Done with warnings. Review the result before relying on it.', tone: 'text-xelora-warning' },
-  awaiting_approval: { icon: ListChecks, text: 'Plan ready. Reply “Confirm” to apply it, or tell me what to change.', tone: 'text-xelora-text-secondary' },
+  awaiting_approval: { icon: ListChecks, text: 'Waiting for your reply. Answer the question above, or reply “Confirm” to apply a proposed plan.', tone: 'text-xelora-text-secondary' },
   failed: { icon: CircleAlert, text: 'Not completed. Nothing unverified was marked as done.', tone: 'text-xelora-error' },
 };
 

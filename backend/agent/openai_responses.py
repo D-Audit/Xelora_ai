@@ -39,7 +39,7 @@ _ANY_SCALAR = {"type": ["string", "number", "integer", "boolean", "null"]}
 
 # Optional request fields a model may refuse. Removing one is always safe:
 # the request keeps its meaning, only its tuning or caching changes.
-_OPTIONAL_FIELDS = ("reasoning", "include", "parallel_tool_calls")
+_OPTIONAL_FIELDS = ("reasoning", "include", "parallel_tool_calls", "prompt_cache_key")
 
 _NOT_EXECUTED_OUTPUT = json.dumps({
     "verified": False,
@@ -228,8 +228,21 @@ def input_items(messages: list[dict], *, include_reasoning: bool = True) -> list
     return items
 
 
-def function_call_output(call_id: str, result) -> dict:
-    return {"type": "function_call_output", "call_id": call_id, "output": json.dumps(result, default=str)}
+def function_call_output(call_id: str, result, *, max_chars: int | None = None) -> dict:
+    """A tool result item; an oversized result is cut with an explanatory note.
+
+    The note keeps the model honest about what it has not seen, so it reads
+    a narrower range instead of reasoning from missing rows.
+    """
+    output = json.dumps(result, default=str)
+    limit = config.OPENAI_MAX_TOOL_OUTPUT_CHARS if max_chars is None else max_chars
+    if limit and len(output) > limit:
+        output = (
+            output[:limit]
+            + f"... [TRUNCATED: this result was {len(output):,} characters; only the first {limit:,} are "
+            "shown. Read a narrower range or ask for a summary if you need the rest.]"
+        )
+    return {"type": "function_call_output", "call_id": call_id, "output": output}
 
 
 # ── Response parsing ───────────────────────────────────────────────────────
@@ -338,6 +351,8 @@ def base_payload(model: str, instructions: str, items: list[dict], *, max_output
     }
     if reasoning_effort:
         payload["reasoning"] = {"effort": reasoning_effort}
+    if config.OPENAI_PROMPT_CACHE_KEY:
+        payload["prompt_cache_key"] = config.OPENAI_PROMPT_CACHE_KEY
     if not config.OPENAI_STORE:
         # Stateless requests replay reasoning between tool calls, so a
         # reasoning model keeps its chain of thought across a multi-step task.

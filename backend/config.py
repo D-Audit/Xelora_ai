@@ -99,6 +99,13 @@ MAX_VISUAL_ACTIONS_PER_TASK = int(_local_agent_setting("MAX_VISUAL_ACTIONS_PER_T
 ENABLE_CODEGEN_LAYER = _local_agent_setting("ENABLE_CODEGEN_LAYER", "true").lower() == "true"
 # General terminal tools are isolated behind a dedicated opt-in.
 ENABLE_TERMINAL_TOOLS = _local_agent_setting("ENABLE_TERMINAL_TOOLS", "false").lower() == "true"
+# Files and folders on the user's own PC (tools/local_pc.py). Only where the
+# agent runs on that PC: Xelora Desktop sets XELORA_LOCAL_AGENT. Never on a
+# cloud server, where "local" would mean the server's own disk.
+ENABLE_LOCAL_PC_TOOLS = (
+    _local_agent_setting("ENABLE_LOCAL_PC_TOOLS", "").lower() == "true"
+    or os.getenv("XELORA_LOCAL_AGENT", "").lower() == "true"
+)
 # Even with terminal tools enabled, mutating commands stay blocked unless the
 # administrator also opts in to the bounded write allowlist (pip install -r,
 # pytest) anchored to XELORA_TERMINAL_ROOT.
@@ -285,6 +292,13 @@ OPENAI_STORE = os.getenv("OPENAI_STORE", "false").lower() == "true"
 # OpenAI's per-request function limit. Beyond it, the last-resort mouse
 # controls are left out first (keyboard, skills and verification stay).
 OPENAI_MAX_TOOLS = int(os.getenv("OPENAI_MAX_TOOLS", "128"))
+# Every later turn of a task resends earlier tool results, so one huge result
+# (a big read_range) is paid for again on each step. Results longer than this
+# are shortened, with a note telling the model to read a narrower range.
+OPENAI_MAX_TOOL_OUTPUT_CHARS = int(os.getenv("OPENAI_MAX_TOOL_OUTPUT_CHARS", "16000"))
+# Requests sharing this key are routed to the same prompt cache, so the fixed
+# tool catalogue and instructions are billed at the cached rate across tasks.
+OPENAI_PROMPT_CACHE_KEY = os.getenv("OPENAI_PROMPT_CACHE_KEY", "xelora-excel-agent").strip()
 
 CLAUDE_TIMEOUT_SECONDS = int(os.getenv("CLAUDE_TIMEOUT_SECONDS", "35"))
 CLAUDE_TASK_MODEL = os.getenv("CLAUDE_TASK_MODEL", "claude-sonnet-4-6")

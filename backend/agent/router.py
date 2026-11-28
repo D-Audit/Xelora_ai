@@ -65,6 +65,11 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
         r"\b(click|press the|button|dialog|ribbon|menu|checkbox|check box|drop-?down|popup|pop-up|"
         r"window|toolbar|task pane|add-?in|on screen|visible)\b", re.I),
     "mcp": re.compile(r"\b(mcp|integration|connector)\b", re.I),
+    # Files and folders on the user's PC (find, open, move, rename, organise).
+    "local_files": re.compile(
+        r"\b(folders?|desktop|downloads|documents folder|my documents|onedrive|on my (pc|computer|laptop)|"
+        r"rename (the |my |these |those )?files?|move (the |my |these |those )?files?|organi[sz]e|tidy|"
+        r"find (the |my )?file|recycle bin|\.pdf|\.docx?|\.txt)\b", re.I),
     "excel": re.compile(
         r"\b(excel|workbook|worksheet|sheet|cells?|range|column|row|formula|format|currency|bold|"
         r"sort|filter|table|charts?|dashboard|datasets?|analysis|analytics|pivot|conditional|fill down|sum|average|vlookup|xlookup|spreadsheet)\b"
@@ -221,6 +226,9 @@ def route_instruction(instruction: str, *, file_access: bool = True, available: 
                                         "import_workspace_file_to_sheet (bulk, any size); read_workspace_file only to inspect text."))
         else:
             plan.unavailable.append("user files (task is not signed in)")
+    if "local_files" in matched:
+        plan.steps.append(RouteStep("local_files", ("find_local_files", "list_local_folder", "read_local_file"),
+                                    "Files and folders on the user's PC."))
     if "mcp" in matched and available["mcp"]:
         plan.steps.append(RouteStep("mcp", ("mcp__*",), "An administrator-configured MCP integration was requested."))
 
@@ -256,3 +264,17 @@ def routing_context(plan: RoutePlan) -> str:
     if plan.unavailable:
         lines.append("Unavailable here: " + "; ".join(plan.unavailable) + ". Do not pretend to use these.")
     return "\n".join(lines) + "\n"
+
+
+def availability_context(plan: RoutePlan) -> str:
+    """Only the facts the model cannot see for itself: capabilities that are off.
+
+    Which feature fits a request is the model's judgment, guided by the
+    toolbox map and shortcut guide in its instructions; wording-matched hints
+    (routing_context) are kept for diagnostics and the audit log, not sent.
+    """
+    if not plan.unavailable:
+        return ""
+    return ("\n\nNOT AVAILABLE IN THIS SESSION: " + "; ".join(plan.unavailable)
+            + ". Do not pretend to use these.\n")
+

@@ -17,6 +17,9 @@ import time
 import config
 from codegen.executor import ALLOWED_IMPORTS
 from agent.tool_registry import (
+    ask_user_tool_spec,
+    local_pc_tool_spec,
+    select_workbook_tool_spec,
     cua_act_and_verify_spec,
     file_tool_spec,
     provider_declaration,
@@ -77,6 +80,18 @@ CODEGEN_TOOL_CLAUDE = {
 # Web, file, terminal and Cua composite declarations come from the runtime
 # tool registry, so the schema the model sees is the schema dispatch enforces.
 WEB_TOOLS_CLAUDE = [provider_declaration(web_tool_spec(name)) for name in ("web_search", "web_fetch")]
+# A controller tool, not an Excel action: core stops the task on it and the
+# user's next message continues the same task as the answer.
+ASK_USER_TOOL_CLAUDE = provider_declaration(ask_user_tool_spec())
+SELECT_WORKBOOK_TOOL_CLAUDE = provider_declaration(select_workbook_tool_spec())
+
+
+def _local_pc_tools() -> list[dict]:
+    """PC file tools, offered only where the agent runs on the user's own computer."""
+    if not config.ENABLE_LOCAL_PC_TOOLS:
+        return []
+    from tools.local_pc import LOCAL_PC_TOOLS
+    return [provider_declaration(local_pc_tool_spec(name)) for name in LOCAL_PC_TOOLS]
 FILE_TOOLS_CLAUDE = [
     provider_declaration(file_tool_spec(name))
     for name in (
@@ -366,12 +381,14 @@ def _mcp_provider_tools() -> list[dict]:
 
 def build_claude_tools():
     if config.VISUAL_ONLY_MODE:
-        tools = _available_vision_tools() + _cua_provider_tools()
+        tools = _available_vision_tools() + _cua_provider_tools() + [ASK_USER_TOOL_CLAUDE]
         _assert_unique_tool_names(tools, "Claude visual")
         return tools
     tools = claude_tools()
     tools.extend(WEB_TOOLS_CLAUDE)
+    tools.extend([ASK_USER_TOOL_CLAUDE, SELECT_WORKBOOK_TOOL_CLAUDE])
     tools.extend(FILE_TOOLS_CLAUDE)
+    tools.extend(_local_pc_tools())
     tools.extend(_cua_provider_tools())
     tools.extend(_mcp_provider_tools())
     if config.ENABLE_TERMINAL_TOOLS:
@@ -556,7 +573,7 @@ def build_gemini_tools(allowed_function_names=None):
         ]
         declarations.extend(
             {"name": t["name"], "description": t["description"], "parameters": _strip_unsupported_schema_keys(t["input_schema"])}
-            for t in _cua_provider_tools() if include(t["name"])
+            for t in _cua_provider_tools() + [ASK_USER_TOOL_CLAUDE] if include(t["name"])
         )
         _assert_unique_tool_names(declarations, "Gemini visual")
         return [{"function_declarations": declarations}]
@@ -574,7 +591,9 @@ def build_gemini_tools(allowed_function_names=None):
             "description": CODEGEN_TOOL_CLAUDE["description"],
             "parameters": _strip_unsupported_schema_keys(CODEGEN_TOOL_CLAUDE["input_schema"]),
         })
-    general_tools = WEB_TOOLS_CLAUDE + FILE_TOOLS_CLAUDE + _cua_provider_tools() + _mcp_provider_tools()
+    general_tools = (WEB_TOOLS_CLAUDE + [ASK_USER_TOOL_CLAUDE, SELECT_WORKBOOK_TOOL_CLAUDE] + FILE_TOOLS_CLAUDE
+                     + _local_pc_tools()
+                     + _cua_provider_tools() + _mcp_provider_tools())
     if config.ENABLE_TERMINAL_TOOLS:
         general_tools = general_tools + TERMINAL_TOOLS_CLAUDE
     merged.extend(

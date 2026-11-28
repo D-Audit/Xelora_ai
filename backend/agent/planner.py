@@ -142,13 +142,20 @@ def build_plan(
 
 
 def plan_context(plan: dict[str, Any]) -> str:
-    """Render a compact checklist for the primary agent's system prompt."""
+    """Render only what the model would not think of by itself.
+
+    The generic inspect -> do -> verify steps are already how the model is
+    told to work, so repeating them in every prompt only costs tokens. The
+    domain items intent inference adds are offered as considerations, and
+    the model plans the task itself.
+    """
     steps = plan.get("plan", []) if isinstance(plan, dict) else []
-    if not steps:
+    implicit = [step for step in steps if step.get("is_implicit")]
+    if not implicit:
         return ""
-    lines = ["\n\nPRE-FLIGHT EXECUTION CHECKLIST (advisory; verify against the live workbook):"]
-    for step in steps:
-        lines.append(f"- {step['id']}: {step['description']}")
+    lines = ["\n\nCONSIDER (often expected for this kind of request; include only what serves it):"]
+    for step in implicit:
+        lines.append(f"- {step['description']}")
     return "\n".join(lines)
 
 

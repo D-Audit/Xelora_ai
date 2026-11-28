@@ -241,19 +241,22 @@ class AgentTask:
         # loop that keeps reopening a window a user deliberately closed is
         # not respectful or reliable.
         self.closed_workbook_recovery_attempted = False
-        # Direct imperative requests (for example, "click the Insert tab")
-        # already state the action the user wants.  Start those tasks in
-        # execution mode; descriptive or exploratory requests still begin
-        # with the existing plan-and-confirm safeguard.
-        # A request may start with an imperative ("create a dashboard") but
-        # still explicitly require a plan and the user's approval before
-        # Excel is opened or changed. That instruction must override the
-        # otherwise convenient direct-action shortcut.
+        # A request sent to the Excel agent is a request to do the work, so
+        # tasks start in execution mode however they are worded ("I need a
+        # sales report" as much as "create a sales report"). The model asks
+        # (ask_user) only when an answer would change the result. Planning
+        # first remains a protocol rule for the one case the user states it:
+        # "plan first and wait for my approval".
         self.defer_excel_until_approval = _requires_explicit_plan_approval(instruction)
-        self.awaiting_approval = (
-            self.defer_excel_until_approval
-            or not _is_direct_action_instruction(instruction)
-        )
+        self.awaiting_approval = self.defer_excel_until_approval
+        # True while the task is stopped on an ask_user question: the user's
+        # next message answers it and the same task continues.
+        self.awaiting_answer = False
+        # True until the task is bound to a workbook while Excel already has
+        # the user's own workbooks open: the model chooses (select_workbook)
+        # or asks the user, instead of a keyword rule deciding for them.
+        self.workbook_choice_pending = False
+        self.open_workbooks_snapshot = None
         # True when the very first message was already an imperative
         # ("click the Insert tab"), so execution was approved from the start.
         # Used by run_task to stop visual-mode tasks after the one requested
@@ -275,55 +278,66 @@ class AgentTask:
             # not a replacement task. Keeping the original instruction is
             # important for deterministic execution and for an accurate task
             # record. A substantive follow-up remains a new active request.
-            is_plan_confirmation = self.awaiting_approval and _is_explicit_approval(correction)
-            is_plan_acknowledgement = self.awaiting_approval and _is_plan_acknowledgement(correction)
-            # A follow-up such as "click the Insert tab" is an unambiguous
-            # instruction to carry out the proposed action.  Previously only
-            # a handful of exact words ("confirm", "yes", etc.) unlocked a
-            # conversation, so retrying a command repeatedly replayed the
-            # planning-only refusal from the existing chat.
-            if self.awaiting_approval and (
-                is_plan_confirmation or _is_direct_action_instruction(correction)
-            ):
+            if getattr(self, "awaiting_answer", False):
+                # The reply answers the agent's own ask_user question: keep the
+                # original request and tool history, add the answer, continue.
+                self.awaiting_answer = False
                 self.awaiting_approval = False
                 self.defer_excel_until_approval = False
-            if is_plan_acknowledgement:
-                # "Continue" is a common conversational acknowledgement of a
-                # proposed plan, not a new Excel request.  Treating it as a
-                # replacement instruction loses the original workbook task;
-                # the next model turn then has no idea what it was supposed
-                # to execute after the user eventually confirms.
-                self.messages.append({"role": "user", "content": correction})
-            elif is_plan_confirmation:
-                # Make the handoff unambiguous for the execution model.  The
-                # short word "Confirm" alone is easy for a provider to treat
-                # as ordinary chat and reply to without taking a tool action.
-                # Repeating the original instruction here preserves the plan
-                # in context and explicitly directs it to begin working.
                 self.messages.append({
                     "role": "user",
                     "content": (
-                        "The user explicitly approved the proposed plan. Execute it now. "
-                        "Do not ask for confirmation again and do not ask what to do next. "
-                        "Use Excel tools to complete this original request:\n\n"
-                        f"{self.instruction}"
+                        f"The user answered your question: {correction}\n\n"
+                        "Continue the original request with this answer."
                     ),
                 })
             else:
-                # A substantive message is a new request in the same visible
-                # conversation. Keep the transcript for the user, but reset
-                # model/tool history so a previous failure cannot poison the
-                # next task (the old "cache" behaviour).
-                self.instruction = correction
-                self.defer_excel_until_approval = _requires_explicit_plan_approval(correction)
-                self.awaiting_approval = (
-                    self.defer_excel_until_approval
-                    or not _is_direct_action_instruction(correction)
-                )
-                self.started_in_execution_mode = not self.awaiting_approval
-                # Fresh tool history, but the model still sees what was said
-                # before, so "make it bold" or "do the same for March" work.
-                self.messages = [{"role": "user", "content": conversation_context(self.chat_transcript) + correction}]
+                is_plan_confirmation = self.awaiting_approval and _is_explicit_approval(correction)
+                is_plan_acknowledgement = self.awaiting_approval and _is_plan_acknowledgement(correction)
+                # A follow-up such as "click the Insert tab" is an unambiguous
+                # instruction to carry out the proposed action.  Previously only
+                # a handful of exact words ("confirm", "yes", etc.) unlocked a
+                # conversation, so retrying a command repeatedly replayed the
+                # planning-only refusal from the existing chat.
+                if self.awaiting_approval and (
+                    is_plan_confirmation or _is_direct_action_instruction(correction)
+                ):
+                    self.awaiting_approval = False
+                    self.defer_excel_until_approval = False
+                if is_plan_acknowledgement:
+                    # "Continue" is a common conversational acknowledgement of a
+                    # proposed plan, not a new Excel request.  Treating it as a
+                    # replacement instruction loses the original workbook task;
+                    # the next model turn then has no idea what it was supposed
+                    # to execute after the user eventually confirms.
+                    self.messages.append({"role": "user", "content": correction})
+                elif is_plan_confirmation:
+                    # Make the handoff unambiguous for the execution model.  The
+                    # short word "Confirm" alone is easy for a provider to treat
+                    # as ordinary chat and reply to without taking a tool action.
+                    # Repeating the original instruction here preserves the plan
+                    # in context and explicitly directs it to begin working.
+                    self.messages.append({
+                        "role": "user",
+                        "content": (
+                            "The user explicitly approved the proposed plan. Execute it now. "
+                            "Do not ask for confirmation again and do not ask what to do next. "
+                            "Use Excel tools to complete this original request:\n\n"
+                            f"{self.instruction}"
+                        ),
+                    })
+                else:
+                    # A substantive message is a new request in the same visible
+                    # conversation. Keep the transcript for the user, but reset
+                    # model/tool history so a previous failure cannot poison the
+                    # next task (the old "cache" behaviour).
+                    self.instruction = correction
+                    self.defer_excel_until_approval = _requires_explicit_plan_approval(correction)
+                    self.awaiting_approval = self.defer_excel_until_approval
+                    self.started_in_execution_mode = not self.awaiting_approval
+                    # Fresh tool history, but the model still sees what was said
+                    # before, so "make it bold" or "do the same for March" work.
+                    self.messages = [{"role": "user", "content": conversation_context(self.chat_transcript) + correction}]
             # These values describe a completed attempt.  They must not leak
             # into a corrected run, otherwise a previous visual/API failure
             # can make the next response look failed even after it succeeds.
@@ -781,7 +795,7 @@ def _dispatch_general_tool(
     user-meaningful result instead of an exception.
     """
     layer = tool_spec.execution_layer
-    if layer not in {"web", "files", "terminal", "cua_driver", "mcp", "workspace_import"}:
+    if layer not in {"web", "files", "terminal", "cua_driver", "mcp", "workspace_import", "local_pc"}:
         return None
     enabled, why = tool_registry_availability(tool_spec)
     if not enabled:
@@ -807,6 +821,9 @@ def _dispatch_general_tool(
             result = import_workspace_file_to_sheet(
                 user_id, **arguments, workbook_name=workbook_name, excel_app_pid=excel_app_pid,
             )
+        elif layer == "local_pc":
+            from tools import local_pc
+            result = getattr(local_pc, tool_name)(**arguments)
         elif layer == "terminal":
             from tools.terminal import run_terminal
             result = run_terminal(**arguments)
@@ -832,6 +849,8 @@ def _dispatch_general_tool(
         result = {"verified": False, "status": "permission_denied", "error": str(exc), "retryable": False}
     except (ValueError, TypeError) as exc:
         result = {"verified": False, "status": "invalid_arguments", "error": str(exc), "retryable": False}
+    except FileNotFoundError as exc:
+        result = {"verified": False, "status": "not_found", "error": str(exc), "retryable": False}
     except OSError as exc:
         result = {"verified": False, "status": "io_error", "error": str(exc), "retryable": True}
     return result, layer, None
@@ -1035,6 +1054,7 @@ def _adopt_workbook_from_result(task: AgentTask, result: dict, db=None, db_task_
         return
 
     task.workbook_name = workbook_name
+    task.workbook_choice_pending = False
     file_path = result.get("file_path")
     if isinstance(file_path, str) and file_path.strip():
         task.workbook_path = os.path.abspath(file_path)
@@ -1766,6 +1786,8 @@ _WORKBOOK_CAPABILITIES = {
 _GENERAL_EVIDENCE_TOOLS = {
     "web_search", "web_fetch", "list_workspace_files", "read_workspace_file", "search_workspace_files",
     "get_workspace_file_metadata", "create_workspace_file", "update_workspace_file", "run_terminal",
+    "find_local_files", "list_local_folder", "read_local_file", "save_local_file", "create_local_folder",
+    "copy_local_file", "move_local_file", "recycle_local_file", "open_local_file",
 }
 
 
@@ -1786,6 +1808,28 @@ def _non_workbook_task_evidence(task: AgentTask) -> bool:
                 and result.get("succeeded", True) is not False:
             return True
     return False
+
+
+_DATA_READING_TOOLS = {"read_range", "filter_data", "search_knowledge_base"}
+
+
+def _answered_from_workbook_data(task: AgentTask) -> bool:
+    """Whether a run that changed nothing answered from data it actually read.
+
+    Every Excel task now starts in execution mode, including questions about
+    the user's own data ("what is the total in column C?"). Such an answer is
+    a result, not a failed edit, provided it rests on verified reads of the
+    data itself (not only a structure inspection, which is how a text-only
+    plan looks) and nothing is left unresolved.
+    """
+    steps = [step for step in task.structured_steps if step.get("type") == "action"]
+    if any(_is_unresolved_workbook_action(step) for step in steps):
+        return False
+    return any(
+        step.get("tool_name") in _DATA_READING_TOOLS and step.get("status") == "success"
+        and isinstance(step.get("result"), dict) and step["result"].get("verified") is True
+        for step in steps
+    )
 
 
 def _build_final_response_reality_check(task: AgentTask, ai_final_text: str) -> str:
@@ -1819,7 +1863,8 @@ def _build_final_response_reality_check(task: AgentTask, ai_final_text: str) -> 
     # A completion paragraph is not evidence that Excel changed.  This also
     # keeps a text-only Gemini response from being shown above a red failure
     # status, which previously made the user see two contradictory results.
-    if task.started_in_execution_mode and not meaningful_verified_actions and not _non_workbook_task_evidence(task):
+    if (task.started_in_execution_mode and not meaningful_verified_actions
+            and not _non_workbook_task_evidence(task) and not _answered_from_workbook_data(task)):
         if action_steps:
             detail = "Xelora did not make a verified workbook change."
         else:
@@ -1898,6 +1943,7 @@ class _ObservationToolNames(frozenset):
 
 
 _OBSERVATION_TOOL_NAMES = _ObservationToolNames({
+    "select_workbook", "ask_user",
     "get_excel_version", "inspect_workbook", "read_range", "screenshot_active_window",
     "take_screenshot", "parse_screen", "inspect_popup", "search_cached_elements",
     "get_active_sheet_name", "verify_current_sheet", "get_sheet_info", "get_cell_value",
@@ -2149,6 +2195,216 @@ def _mark_codegen_fallback_recovered(task: AgentTask, fallback: dict | None) -> 
             return
 
 
+# Tools that never touch a workbook, usable while the workbook is unchosen.
+_WORKBOOK_FREE_TOOLS = {
+    "ask_user", "select_workbook", "open_workbook", "web_search", "web_fetch",
+    "list_workspace_files", "read_workspace_file", "search_workspace_files",
+    "get_workspace_file_metadata", "create_workspace_file", "update_workspace_file",
+    "search_knowledge_base", "run_terminal", "get_execution_capabilities",
+    "find_local_files", "list_local_folder", "read_local_file", "save_local_file", "create_local_folder",
+    "copy_local_file", "move_local_file", "recycle_local_file", "open_local_file",
+}
+
+
+def _usable_before_workbook_choice(tool_name: str) -> bool:
+    return tool_name in _WORKBOOK_FREE_TOOLS or tool_name.startswith("mcp__")
+
+
+def _fail_to_start_excel(task: AgentTask, exc: Exception) -> bool:
+    task.is_done = True
+    task.final_response = f"INCOMPLETE: Xelora could not start Excel. Reason: {exc}"
+    task.chat_transcript.append({"role": "assistant", "text": task.final_response})
+    task.log_step(task.final_response)
+    return False
+
+
+def _start_new_task_workbook(task: AgentTask):
+    from skills.excel_shared import start_task_workbook
+
+    task.log_step("Opening Excel with a new workbook.")
+    with _heartbeat(task, "Opening Excel"):
+        workbook = start_task_workbook()
+    task.workbook_name = workbook.name
+    task.excel_app_pid = workbook.app.pid
+    task.workbook_path = workbook.fullname
+    task.owns_new_workbook = True
+    task.workbook_choice_pending = False
+    return workbook
+
+
+def _prepare_workbook_choice(task: AgentTask) -> bool:
+    """Decide how a task without a workbook gets one. False when Excel cannot start.
+
+    With nothing of the user's open in Excel there is nothing to choose, so a
+    new workbook starts at once. When the user already has workbooks with
+    content open, or names a file, the model decides from what is really
+    open (and asks the user when that is unclear) before anything is touched.
+    """
+    from agent.router import _LOCAL_WORKBOOK
+    from skills.excel_shared import ExcelUnavailableError, list_open_workbooks
+
+    try:
+        with _heartbeat(task, "Checking what is open in Excel"):
+            snapshot = list_open_workbooks()
+    except ExcelUnavailableError as exc:
+        return _fail_to_start_excel(task, exc)
+    except Exception as exc:
+        task.log_step(f"Could not list the open workbooks ({exc}); starting a new workbook.")
+        snapshot = []
+    task.open_workbooks_snapshot = snapshot
+    names_a_file = bool(_LOCAL_WORKBOOK.search(task.instruction or ""))
+    in_use = [book for book in snapshot if not book.get("blank")]
+    if names_a_file or in_use:
+        task.workbook_choice_pending = True
+        if in_use:
+            names = ", ".join(f"'{book['workbook_name']}'" for book in in_use[:4])
+            task.log_step(f"Excel already has {names} open; deciding which workbook this request belongs in.")
+        return True
+    try:
+        _start_new_task_workbook(task)
+    except ExcelUnavailableError as exc:
+        return _fail_to_start_excel(task, exc)
+    return True
+
+
+def _workbook_on_demand(task: AgentTask) -> dict | None:
+    """A workbook tool was called before any workbook was chosen.
+
+    None when the task now has a workbook (nothing of the user's was open,
+    so a new one was started); otherwise the result telling the model what
+    is open and how to choose.
+    """
+    from agent.router import _LOCAL_WORKBOOK
+    from skills.excel_shared import list_open_workbooks
+
+    if task.open_workbooks_snapshot is None:
+        try:
+            task.open_workbooks_snapshot = list_open_workbooks()
+        except Exception as exc:
+            return {"verified": False, "status": "excel_unavailable", "error": f"Excel is not available: {exc}"}
+        in_use = [book for book in task.open_workbooks_snapshot if not book.get("blank")]
+        if not in_use and not _LOCAL_WORKBOOK.search(task.instruction or ""):
+            try:
+                _start_new_task_workbook(task)
+            except Exception as exc:
+                return {"verified": False, "status": "excel_unavailable", "error": f"Excel could not start: {exc}"}
+            _keep_excel_visible(task)
+            return None
+    listing = "\n".join(_describe_open_workbook(book) for book in task.open_workbooks_snapshot or [])
+    return {
+        "verified": False, "status": "workbook_not_chosen",
+        "error": (
+            "No workbook is chosen for this task yet. First call select_workbook (choice='open' with "
+            "one of the open workbooks below, or choice='new'), open_workbook for a file path, or "
+            "ask_user if it is unclear which the user means."
+        ),
+        "open_workbooks": listing or "(none open)",
+    }
+
+
+def _describe_open_workbook(book: dict) -> str:
+    where = book.get("file_path") or "not saved yet"
+    flags = [flag for flag, on in (("active", book.get("active")), ("empty", book.get("blank")),
+                                    ("opened by Xelora", book.get("opened_by_xelora"))) if on]
+    line = f"- '{book['workbook_name']}' ({where}{'; ' + ', '.join(flags) if flags else ''})"
+    sheets = []
+    for sheet in book.get("sheets") or []:
+        if sheet.get("empty"):
+            sheets.append(f"{sheet['sheet_name']} (empty)")
+        elif sheet.get("rows"):
+            headers = ", ".join(sheet.get("headers") or [])
+            sheets.append(f"{sheet['sheet_name']} ({sheet['rows']:,} rows x {sheet['columns']} cols"
+                          + (f"; headers: {headers}" if headers else "") + ")")
+        else:
+            sheets.append(sheet["sheet_name"])
+    more = book.get("sheet_count", 0) - len(book.get("sheets") or [])
+    if more > 0:
+        sheets.append(f"... {more} more sheet(s)")
+    return line + ("\n    sheets: " + "; ".join(sheets) if sheets else "")
+
+
+def _workbook_choice_context(task: AgentTask) -> str:
+    if not task.workbook_choice_pending:
+        return ""
+    books = task.open_workbooks_snapshot or []
+    listing = "\n".join(_describe_open_workbook(book) for book in books) or "- (no workbooks are open)"
+    return (
+        "\n\nWORKBOOK NOT CHOSEN YET. OPEN WORKBOOKS in the user's Excel right now:\n" + listing
+        + "\nDecide which workbook this request belongs in (see WHICH WORKBOOK) before any other "
+        "workbook tool: select_workbook, open_workbook for a named file path, or ask_user if unclear.\n"
+    )
+
+
+def _select_workbook(task: AgentTask, tool_input: dict, db=None, db_task_id: int = None) -> dict:
+    """Bind the task to the workbook the model chose and return its structure."""
+    from agent.capabilities import workbook_state_summary
+    from agent.prompts import _format_excel_version_block
+    from skills.excel_shared import use_open_workbook
+
+    choice = str(tool_input.get("choice") or "").strip().lower()
+    try:
+        if choice == "new":
+            workbook = _start_new_task_workbook(task)
+        elif choice == "open":
+            name = str(tool_input.get("workbook_name") or "").strip()
+            known = next((book for book in task.open_workbooks_snapshot or []
+                          if book.get("workbook_name") == name), None)
+            if not name:
+                return {"verified": False, "status": "invalid_input",
+                        "error": "choice='open' needs workbook_name from the OPEN WORKBOOKS list."}
+            task.log_step(f"Using the open workbook '{name}'.")
+            workbook = use_open_workbook(name, (known or {}).get("excel_app_pid"))
+            task.workbook_name = workbook.name
+            task.excel_app_pid = workbook.app.pid
+            task.workbook_path = workbook.fullname
+            task.owns_new_workbook = False
+            task.workbook_choice_pending = False
+        else:
+            return {"verified": False, "status": "invalid_input", "error": "choice must be 'open' or 'new'."}
+    except Exception as exc:
+        return {"verified": False, "status": "workbook_selection_failed", "error": str(exc)}
+
+    _adopt_workbook_from_result(task, {
+        "verified": True, "workbook_name": task.workbook_name,
+        "excel_app_pid": task.excel_app_pid, "file_path": task.workbook_path,
+    }, db, db_task_id)
+    _keep_excel_visible(task)
+    task.workbook_state = None
+    version = _detect_excel_version_once(task)
+    state = _inspect_workbook_state_once(task)
+    return {
+        "verified": True, "status": "workbook_selected",
+        "workbook_name": task.workbook_name, "new_workbook": choice == "new",
+        "excel_environment": _format_excel_version_block(version),
+        "workbook": workbook_state_summary(state),
+    }
+
+
+def _tool_call_name(tool_call) -> str:
+    """Tool name from an object (Gemini/Claude) or dict (OpenAI/OpenRouter) call."""
+    return tool_call.name if hasattr(tool_call, "name") else tool_call.get("name", "")
+
+
+def _stop_for_user_answer(task: AgentTask, tool_call) -> None:
+    """End this run on the model's ask_user question; the reply continues the task."""
+    tool_input = providers.tool_input(tool_call)
+    question = str(tool_input.get("question") or "").strip() or "Could you tell me a bit more about what you want?"
+    options = [str(option).strip() for option in (tool_input.get("options") or []) if str(option).strip()]
+    text = question + ("".join(f"\n- {option}" for option in options) if options else "")
+    providers.submit_tool_result(task, tool_call, {
+        "verified": True, "status": "asked_user",
+        "note": "The question was shown to the user; their reply will arrive as the next message.",
+    })
+    task.awaiting_answer = True
+    # Shown as "waiting for you"; the reply goes straight back to this task.
+    task.awaiting_approval = True
+    task.is_done = True
+    task.final_response = text
+    task.chat_transcript.append({"role": "assistant", "text": text})
+    task.structured_steps.append({"type": "question", "text": text})
+    task.log_step(f"❓ {question}")
+
+
 def conversation_context(transcript: list[dict], limit: int = 8, chars: int = 700) -> str:
     """The recent conversation, rendered as context to prefix a new request.
 
@@ -2206,6 +2462,8 @@ def get_task_completion_status(task: AgentTask) -> str:
     if task.started_in_execution_mode and not meaningful_actions:
         if _non_workbook_task_evidence(task) and not unresolved and not explicitly_incomplete:
             return "completed"
+        if _answered_from_workbook_data(task) and not explicitly_incomplete:
+            return "answered"
         return "failed"
     contract = getattr(task, "last_delivery_contract", None)
     if isinstance(contract, dict) and contract.get("verified") is False:
@@ -2265,42 +2523,31 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 task.chat_transcript.append({"role": "assistant", "text": task.final_response})
                 task.log_step(task.final_response)
                 return task
-    if not config.VISUAL_ONLY_MODE and can_start_excel_session:
-        # A task that asks for a new workbook must not attach to whichever
-        # Excel window happens to be active.  Give it one dedicated startup
-        # workbook before planning; a later create_new_workbook call saves
-        # that same Book1 instead of creating Book2.
-        instruction = task.instruction.lower()
-        use_existing = bool(re.search(
-            r"\b(existing|open|current|my)\s+(excel\s+)?(workbook|spreadsheet|data)\b"
-            r"|\buse\s+(the|this|my)\s+(excel\s+)?(workbook|spreadsheet|data)\b",
-            instruction,
-        ))
-        from skills.excel_shared import (
-            ExcelUnavailableError, bind_workbook_context, start_task_workbook,
-        )
-        if not use_existing and not task.workbook_name:
-            task.log_step("Opening Excel with a new workbook.")
-            try:
-                with _heartbeat(task, "Opening Excel"):
-                    workbook = start_task_workbook()
-            except ExcelUnavailableError as exc:
-                task.is_done = True
-                task.final_response = f"INCOMPLETE: Xelora could not start Excel. Reason: {exc}"
-                task.chat_transcript.append({"role": "assistant", "text": task.final_response})
-                task.log_step(task.final_response)
+    if not config.VISUAL_ONLY_MODE:
+        from skills.excel_shared import bind_workbook_context
+        if task.workbook_name:
+            # A follow-up or an attached file: stay on the task's workbook.
+            task.workbook_choice_pending = False
+            if can_start_excel_session:
+                bind_workbook_context(task.workbook_name, task.excel_app_pid)
+                _keep_excel_visible(task)
+        elif can_start_excel_session:
+            if not _prepare_workbook_choice(task):
                 return task
-            task.workbook_name = workbook.name
-            task.excel_app_pid = workbook.app.pid
-            task.workbook_path = workbook.fullname
-            task.owns_new_workbook = True
+            if not task.workbook_choice_pending:
+                _keep_excel_visible(task)
         else:
-            bind_workbook_context(task.workbook_name, task.excel_app_pid)
-        _keep_excel_visible(task)
+            # Not Excel work by the look of it (files on the PC, research):
+            # Excel starts only if a workbook tool is actually needed.
+            task.workbook_choice_pending = True
+            task.open_workbooks_snapshot = None
 
+    # Until a workbook is chosen there is nothing to inspect: reading "the
+    # active workbook" now could describe the wrong file.
+    workbook_known = can_start_excel_session and not task.workbook_choice_pending
     with _heartbeat(task, "Reading your workbook"):
-        excel_version_info = _detect_excel_version_once(task) if can_start_excel_session else None
-        workbook_state = _inspect_workbook_state_once(task) if can_start_excel_session else None
+        excel_version_info = _detect_excel_version_once(task) if workbook_known else None
+        workbook_state = _inspect_workbook_state_once(task) if workbook_known else None
     # Inspection is the first reliable source of the active workbook identity.
     # Adopt it before the planner can call codegen, otherwise a subprocess can
     # fall back to an unrelated global xlwings active workbook.
@@ -2334,12 +2581,13 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
         except Exception as exc:
             task.log_step(f"Memory of earlier tasks was unavailable; continuing without it. ({exc})")
     try:
-        from agent.router import route_instruction, routing_context
+        from agent.router import availability_context, route_instruction
         route = route_instruction(
             task.instruction,
             file_access=bool(getattr(task, "has_authenticated_user", False)),
         )
-        system_prompt += routing_context(route)
+        system_prompt += availability_context(route)
+        system_prompt += _workbook_choice_context(task)
         task.route_requires_workbook = bool(set(route.capabilities()) & _WORKBOOK_CAPABILITIES)
         audit.record("task_route", task_user=task.user_id, **route.as_dict())
     except Exception as exc:
@@ -2854,14 +3102,43 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 task.log_step("✅ Task complete.")
             break
 
-        for tool_call in _order_tool_calls_by_sheet_dependency(tool_calls):
+        ordered_calls = _order_tool_calls_by_sheet_dependency(tool_calls)
+        question_call = next((call for call in ordered_calls if _tool_call_name(call) == "ask_user"), None)
+        if question_call is not None:
+            # The model needs the user's answer before it can continue. Any
+            # other call in the same turn is not run: the answer may change it.
+            for other in ordered_calls:
+                if other is not question_call:
+                    providers.submit_tool_result(task, other, {
+                        "verified": False, "status": "not_executed",
+                        "error": "Not run: you asked the user a question in the same turn. Decide again after the answer.",
+                    })
+            _stop_for_user_answer(task, question_call)
+            break
+
+        for tool_call in ordered_calls:
             if task.is_paused:
                 task.log_step("Task paused before the next workbook action.")
                 break
             # Handle both object (Gemini/Claude) and dict (OpenRouter) formats
-            tool_name = tool_call.name if hasattr(tool_call, 'name') else tool_call.get('name', '')
+            tool_name = _tool_call_name(tool_call)
             tool_input = providers.tool_input(tool_call)
             action_signature = json.dumps([tool_name, tool_input], sort_keys=True, default=str)
+
+            if tool_name == "select_workbook":
+                result = _select_workbook(task, tool_input, db, db_task_id)
+                task.structured_steps.append({
+                    "type": "action", "tool_name": tool_name, "execution_layer": "controller",
+                    "input": tool_input, "result": result,
+                    "status": "success" if result.get("verified") is True else "failed",
+                })
+                providers.submit_tool_result(task, tool_call, result)
+                continue
+            if task.workbook_choice_pending and not _usable_before_workbook_choice(tool_name):
+                blocked = _workbook_on_demand(task)
+                if blocked is not None:
+                    providers.submit_tool_result(task, tool_call, blocked)
+                    continue
 
             if config.VISUAL_ONLY_MODE:
                 visual_actions = [

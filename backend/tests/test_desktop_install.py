@@ -66,6 +66,7 @@ class ExcelEngineTests(unittest.TestCase):
         unavailable = excel_shared.ExcelUnavailableError("pywin32 failed to load: DLL load failed")
         with patch("agent.core._route_needs_workbook", return_value=True), \
                 patch.object(config, "VISUAL_ONLY_MODE", False), \
+                patch.object(excel_shared, "list_open_workbooks", return_value=[]), \
                 patch.object(excel_shared, "start_task_workbook", side_effect=unavailable):
             run_task(task)
         self.assertTrue(task.is_done)

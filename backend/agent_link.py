@@ -59,7 +59,8 @@ CLOUD_OWNED = frozenset({"user_id", "has_authenticated_user"})
 # Attributes copied on every progress push (cheap, needed by the live UI).
 PROGRESS_FIELDS = (
     "structured_steps", "progress_log", "is_done", "is_paused", "final_response",
-    "recovery_state", "awaiting_approval", "chat_transcript", "instruction", "live_status",
+    "recovery_state", "awaiting_approval", "awaiting_answer", "chat_transcript", "instruction",
+    "live_status",
 )
 
 

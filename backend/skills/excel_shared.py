@@ -212,6 +212,87 @@ def is_blank_workbook(book) -> bool:
         return False
 
 
+def _sheet_summary(sheet, max_headers: int = 10) -> dict:
+    """Size and header row of one sheet's used range, read-only."""
+    summary = {"sheet_name": sheet.name}
+    try:
+        used = sheet.used_range
+        empty = used.address == "$A$1" and used.value in (None, "")
+        summary["empty"] = bool(empty)
+        if not empty:
+            rows, cols = int(used.rows.count), int(used.columns.count)
+            summary.update(rows=rows, columns=cols, address=used.address.replace("$", ""))
+            width = min(cols, max_headers)
+            header = sheet.range((used.row, used.column), (used.row, used.column + width - 1)).value
+            header = header if isinstance(header, list) else [header]
+            summary["headers"] = [str(value) for value in header if value not in (None, "")]
+    except Exception as exc:
+        summary["error"] = str(exc)
+    return summary
+
+
+def list_open_workbooks(max_sheets: int = 12) -> list[dict]:
+    """Every workbook open in Excel, with what it holds, without changing anything.
+
+    The agent uses this to decide whether a request belongs in a workbook the
+    user already has open or in a new one, and to ask when it is unclear.
+    Nothing is activated, bound or saved here.
+    """
+    require_excel_engine()
+    try:
+        active_app = xw.apps.active
+        active_pid, active_name = _app_pid(active_app), active_app.books.active.name
+    except Exception:
+        active_pid, active_name = None, None
+    workbooks = []
+    for app in list(xw.apps):
+        pid = _app_pid(app)
+        try:
+            books = list(app.books)
+        except Exception:
+            continue
+        for book in books:
+            try:
+                name = book.name
+                if name.upper().startswith("PERSONAL."):
+                    continue  # the hidden personal macro workbook
+                fullname = book.fullname
+                sheets = list(book.sheets)
+                info = {
+                    "workbook_name": name,
+                    "excel_app_pid": pid,
+                    "file_path": fullname if os.path.dirname(fullname) else None,
+                    "active": pid == active_pid and name == active_name,
+                    "blank": is_blank_workbook(book),
+                    "opened_by_xelora": is_owned_excel_process(app),
+                    "sheet_count": len(sheets),
+                    "sheets": [_sheet_summary(sheet) for sheet in sheets[:max_sheets]],
+                }
+            except Exception:
+                continue
+            workbooks.append(info)
+    return workbooks
+
+
+def use_open_workbook(workbook_name: str, excel_app_pid: int | None = None):
+    """Bind this task to a workbook that is already open and bring it to the front."""
+    require_excel_engine()
+    for app in xw.apps:
+        if excel_app_pid is not None and _app_pid(app) != int(excel_app_pid):
+            continue
+        for book in app.books:
+            if book.name == workbook_name:
+                app.visible = True
+                _harden_app(app)
+                book.activate()
+                _ensure_workbook_has_path(book)
+                restore_screen_updating(app)
+                _bind_resolved_workbook(book)
+                _TASK_BOOTSTRAP_WORKBOOK.set(False)
+                return book
+    raise RuntimeError(f"The workbook '{workbook_name}' is no longer open in Excel.")
+
+
 def use_task_bootstrap_workbook() -> bool:
     """Whether this task has an untouched startup workbook to save as output."""
     return bool(_TASK_BOOTSTRAP_WORKBOOK.get())

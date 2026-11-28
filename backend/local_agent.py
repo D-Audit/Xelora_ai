@@ -67,6 +67,8 @@ def configure_environment(api_url: str, token: str, workspace_dir: str | None = 
         "OPENAI_BASE_URL": f"{relay}/openai/v1",
         # Tasks run right here; nothing local is persisted to a database.
         "TASK_EXECUTION": "server",
+        # This process runs on the user's own PC: their files may be used.
+        "XELORA_LOCAL_AGENT": "true",
         "DATABASE_URL": "",
         # Local mirror of the user's cloud files (see agent_workspace.py).
         "STORAGE_DIR": workspace_dir or os.getenv("XELORA_WORKSPACE_DIR") or default_workspace_dir(),
