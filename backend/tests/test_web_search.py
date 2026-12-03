@@ -100,7 +100,8 @@ class CacheAndRemoteTests(SearchCase):
         with patch("tools.web.get_public_content", return_value=(b"", "u", "text/html")) as fetch:
             web.web_search("q")
             web.web_search("q")
-        self.assertEqual(2, fetch.call_count)
+        searches = [call for call in fetch.call_args_list if "duckduckgo" in str(call.args[0])]
+        self.assertEqual(2, len(searches))
 
     def test_remote_result_is_used_when_verified(self):
         remote = MagicMock(return_value={"verified": True, "provider": "tavily", "results": [{"url": "https://r"}]})

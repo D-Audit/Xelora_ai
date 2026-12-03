@@ -54,6 +54,7 @@ def _gpt_settings():
     return patch.multiple(
         config, OPENAI_API_KEY="sk-test", OPENAI_MODEL_CHAIN=["gpt-main", "gpt-backup"],
         OPENAI_STORE=False, OPENAI_REASONING_EFFORT="", OPENAI_MAX_TOOLS=128,
+        OPENAI_TRANSIENT_RETRIES=0, TASK_TOKEN_BUDGET=0, USER_DAILY_TOKEN_BUDGET=0,
     )
 
 

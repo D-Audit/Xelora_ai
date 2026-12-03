@@ -299,6 +299,28 @@ OPENAI_MAX_TOOL_OUTPUT_CHARS = int(os.getenv("OPENAI_MAX_TOOL_OUTPUT_CHARS", "16
 # Requests sharing this key are routed to the same prompt cache, so the fixed
 # tool catalogue and instructions are billed at the cached rate across tasks.
 OPENAI_PROMPT_CACHE_KEY = os.getenv("OPENAI_PROMPT_CACHE_KEY", "xelora-excel-agent").strip()
+# ── Cost, speed and safety limits for the Excel agent (see docs/OPTIMISATION.md) ──
+# Retries of the SAME model after a rate limit / 5xx / dropped connection,
+# with exponential backoff (honouring Retry-After) before failing over.
+OPENAI_TRANSIENT_RETRIES = int(os.getenv("OPENAI_TRANSIENT_RETRIES", "2"))
+# Tool results older than the most recent N are shortened to this many characters.
+OPENAI_KEEP_RECENT_TOOL_OUTPUTS = int(os.getenv("OPENAI_KEEP_RECENT_TOOL_OUTPUTS", "8"))
+OPENAI_OLD_TOOL_OUTPUT_CHARS = int(os.getenv("OPENAI_OLD_TOOL_OUTPUT_CHARS", "1500"))
+# Simple, single-step requests use a lighter setup: this model (empty = the
+# normal chain) and this reasoning effort. Escalates to the full setup after
+# the first failed step.
+OPENAI_SIMPLE_TASK_MODEL = os.getenv("OPENAI_SIMPLE_TASK_MODEL", "").strip()
+OPENAI_SIMPLE_TASK_REASONING_EFFORT = os.getenv("OPENAI_SIMPLE_TASK_REASONING_EFFORT", "low").strip().lower()
+# Hard token caps (input + output; 0 disables). A task stops cleanly at its
+# cap; the relay refuses a user's model calls past the daily caps.
+TASK_TOKEN_BUDGET = int(os.getenv("TASK_TOKEN_BUDGET", "4000000"))
+USER_DAILY_TOKEN_BUDGET = int(os.getenv("USER_DAILY_TOKEN_BUDGET", "20000000"))
+GLOBAL_DAILY_TOKEN_BUDGET = int(os.getenv("GLOBAL_DAILY_TOKEN_BUDGET", "0"))
+# Model calls one user may relay per minute (stops a runaway loop on a PC).
+RELAY_MAX_CALLS_PER_MINUTE = int(os.getenv("RELAY_MAX_CALLS_PER_MINUTE", "40"))
+# Share of a daily cap at which an alert is logged (and emailed, if set).
+BUDGET_ALERT_FRACTION = float(os.getenv("BUDGET_ALERT_FRACTION", "0.8"))
+BUDGET_ALERT_EMAIL = os.getenv("BUDGET_ALERT_EMAIL", "").strip()
 
 CLAUDE_TIMEOUT_SECONDS = int(os.getenv("CLAUDE_TIMEOUT_SECONDS", "35"))
 CLAUDE_TASK_MODEL = os.getenv("CLAUDE_TASK_MODEL", "claude-sonnet-4-6")

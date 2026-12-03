@@ -1855,6 +1855,47 @@ def _openai_tool_choice(task):
     return "auto"
 
 
+def _openai_input(task, include_reasoning: bool) -> list[dict]:
+    from agent import openai_responses as oai
+
+    return oai.compact_old_tool_outputs(
+        oai.input_items(task.messages, include_reasoning=include_reasoning),
+        keep_recent=config.OPENAI_KEEP_RECENT_TOOL_OUTPUTS,
+        max_chars=config.OPENAI_OLD_TOOL_OUTPUT_CHARS,
+    )
+
+
+def openai_setup_for(task) -> tuple[list[str], str]:
+    """The models and reasoning effort for this turn.
+
+    A simple request (core marks it ``simple_request``) runs on the lighter
+    setup, which costs less and answers faster. The first failed step
+    escalates the task to the full setup for the rest of its run.
+    """
+    chain = list(config.OPENAI_MODEL_CHAIN)
+    if getattr(task, "simple_request", False) and not getattr(task, "escalated", False):
+        if config.OPENAI_SIMPLE_TASK_MODEL:
+            chain = [config.OPENAI_SIMPLE_TASK_MODEL] + [m for m in chain if m != config.OPENAI_SIMPLE_TASK_MODEL]
+        return chain, config.OPENAI_SIMPLE_TASK_REASONING_EFFORT or config.OPENAI_REASONING_EFFORT
+    return chain, config.OPENAI_REASONING_EFFORT
+
+
+def account_usage(task, usage: dict) -> None:
+    """Add a model call's tokens to the task (and, when not relayed, the user's day)."""
+    if not usage:
+        return
+    totals = getattr(task, "token_usage", None)
+    if not isinstance(totals, dict):
+        totals = task.token_usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "calls": 0}
+    for key in ("input_tokens", "cached_tokens", "output_tokens"):
+        totals[key] = totals.get(key, 0) + int(usage.get(key) or 0)
+    totals["calls"] = totals.get("calls", 0) + 1
+    if "/agent-link/llm" not in config.OPENAI_BASE_URL:
+        # Calls from Xelora Desktop are counted by the relay instead.
+        from agent import usage as ai_usage
+        ai_usage.record(getattr(task, "user_id", None), usage)
+
+
 def call_openai(task, system_prompt: str):
     """One agent turn on GPT. Returns (tool_calls, text_blocks, stop_reason).
 
@@ -1878,7 +1919,8 @@ def call_openai(task, system_prompt: str):
     deadline = time.monotonic() + config.OPENAI_TOTAL_TIMEOUT_SECONDS
     include_reasoning = True
     last_error = None
-    for model in config.OPENAI_MODEL_CHAIN:
+    models, effort = openai_setup_for(task)
+    for model in models:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             last_error = TimeoutError(
@@ -1886,9 +1928,9 @@ def call_openai(task, system_prompt: str):
             )
             break
         payload = oai.base_payload(
-            model, system_prompt, oai.input_items(task.messages, include_reasoning=include_reasoning),
+            model, system_prompt, _openai_input(task, include_reasoning),
             max_output_tokens=config.OPENAI_MAX_OUTPUT_TOKENS,
-            reasoning_effort=config.OPENAI_REASONING_EFFORT,
+            reasoning_effort=effort,
         )
         if tools:
             payload["tools"] = tools
@@ -1903,7 +1945,7 @@ def call_openai(task, system_prompt: str):
                     term in str(exc).lower() for term in ("reasoning", "encrypted")
                 ):
                     include_reasoning = False
-                    payload["input"] = oai.input_items(task.messages, include_reasoning=False)
+                    payload["input"] = _openai_input(task, False)
                     data = oai.create_response(payload, timeout=max(1.0, deadline - time.monotonic()))
                 else:
                     raise
@@ -1920,6 +1962,7 @@ def call_openai(task, system_prompt: str):
             include_reasoning = False
             continue
 
+        account_usage(task, oai.parse_usage(data))
         tool_calls, text = oai.parse_output(data)
         if not tool_calls and not text:
             reason = ((data.get("incomplete_details") or {}).get("reason") or data.get("status") or "empty")

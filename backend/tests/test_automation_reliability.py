@@ -1152,7 +1152,8 @@ Add these charts:
         final = core._build_final_response_reality_check(task, "Dashboard created and verified.")
 
         self.assertTrue(final.startswith("INCOMPLETE:"))
-        self.assertIn("text-only response", final)
+        self.assertIn("nothing has been changed", final)
+        self.assertNotIn("created and verified", final)
 
     def test_explicit_approval_requirement_blocks_excel_until_confirmed(self):
         task = core.AgentTask(

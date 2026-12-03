@@ -1,13 +1,13 @@
 ---
 name: delete_chart
 category: dashboard
-description: "Deletes an existing chart from a sheet by name."
+description: "Deletes one chart from a sheet by its chart name (see inspect_workbook for names). Use to replace a wrong chart; to change type, title or data prefer modify_chart."
 source: new (gap closure)
 ---
 
 # delete_chart
 
-Deletes an existing chart from a sheet by name.
+Deletes one chart from a sheet by its chart name (see inspect_workbook for names). Use to replace a wrong chart; to change type, title or data prefer modify_chart.
 
 ## Input schema
 

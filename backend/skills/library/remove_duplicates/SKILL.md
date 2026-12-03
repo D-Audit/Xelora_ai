@@ -1,13 +1,13 @@
 ---
 name: remove_duplicates
 category: data
-description: "Removes duplicate rows within a range, based on all columns in that range."
+description: "Removes rows that are exact duplicates across every column of the range, keeping the first occurrence, and reports how many were removed. Values are written back, so use it on raw data (formulas in the range become values). Values must match exactly: trim spaces and fix case first if needed."
 source: migrated from skills/excel_data.py
 ---
 
 # remove_duplicates
 
-Removes duplicate rows within a range, based on all columns in that range.
+Removes rows that are exact duplicates across every column of the range, keeping the first occurrence, and reports how many were removed. Values are written back, so use it on raw data (formulas in the range become values). Values must match exactly: trim spaces and fix case first if needed.
 
 ## Input schema
 

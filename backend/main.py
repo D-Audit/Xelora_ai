@@ -60,6 +60,10 @@ def _require_feature(enabled: bool, feature_name: str) -> None:
 
 @app.on_event("startup")
 def on_startup():
+    from tools.web import search_providers
+    if search_providers() == ["duckduckgo"]:
+        print("WARNING: no web search API key (TAVILY_API_KEY, BRAVE_SEARCH_API_KEY or SERPER_API_KEY) is set. "
+              "Agent research falls back to DuckDuckGo, Microsoft Learn and Wikipedia; set a key for reliable search.")
     try:
         config.validate_local_omniparser_configuration()
     except RuntimeError as exc:
@@ -527,8 +531,9 @@ def _start_task_in_background(task, task_id, user_id, user_preferences, *, allow
             task.log_step(f"Task stopped unexpectedly: {e}")
             task.is_done = True
             task.final_response = (
-                "INCOMPLETE: The task stopped before its result could be verified. "
-                f"Reason: {e}"
+                "INCOMPLETE: Something went wrong on my side and the task stopped before I could "
+                "confirm the result. Please check the workbook, then send the request again. "
+                f"\n\n_Details: {e}_"
             )
             task.chat_transcript.append({"role": "assistant", "text": task.final_response})
             if config.ENABLE_SSE_STREAMING:

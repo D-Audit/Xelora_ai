@@ -170,7 +170,8 @@ class HeartbeatTests(unittest.TestCase):
     def test_labels_name_the_action(self):
         from agent.core import _action_label
 
-        self.assertEqual("Working in Excel: Writing a data table", _action_label("write_table"))
+        self.assertEqual("Writing a table", _action_label("write_table"))
+        self.assertEqual("Working in Excel: Data > Text to Columns", _action_label("split_column"))
         self.assertEqual("Researching on the web", _action_label("web_search"))
         self.assertEqual("Checking the Excel window", _action_label("cua__get_window_state"))
 

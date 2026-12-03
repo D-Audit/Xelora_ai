@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  ArrowUp, Check, ChevronDown, CircleAlert, CircleCheck, FileSpreadsheet, Filter, Loader2, ListChecks, Maximize2,
+  ArrowUp, Check, ChevronDown, CircleAlert, CircleCheck, FileSpreadsheet, Filter, Loader2, ListChecks,
   Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, PictureInPicture2, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
 } from 'lucide-react';
 import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { useIsDesktop } from '@/lib/is-desktop';
 import { LocalAgentBadge } from '@/components/desktop/local-agent';
+import { useFloatingMode } from '@/components/desktop/use-floating-mode';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { Markdown } from '@/components/chat/markdown';
@@ -21,7 +22,7 @@ import {
 import { uploadFile } from '@/services/workspace';
 import type { QuickChatResponse, TaskProgressResponse } from '@/services/agent';
 import type { FileItem } from '@/services/workspace';
-import type { ChatMessage } from '@/types/agent-chat';
+import type { ChatMessage, TimelineEntry } from '@/types/agent-chat';
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -73,12 +74,15 @@ export default function AgentPage() {
   const [isSending, setIsSending] = useState(false);
   const [attachedFile, setAttachedFile] = useState<FileItem | null>(null);
   const [isAttaching, setIsAttaching] = useState(false);
-  const [isFloatingMode, setIsFloatingMode] = useState(false);
-  useEffect(() => {
-    if (!desktop) return;
-    void window.xeloraDesktop?.getFloatingMode().then(setIsFloatingMode);
-    return window.xeloraDesktop?.onFloatingModeChange(setIsFloatingMode);
-  }, [desktop]);
+  const floating = useFloatingMode();
+  const [floatTipDismissed, setFloatTipDismissed] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try { return window.localStorage.getItem('xelora:float-tip-dismissed') === '1'; } catch { return true; }
+  });
+  const dismissFloatTip = () => {
+    setFloatTipDismissed(true);
+    try { window.localStorage.setItem('xelora:float-tip-dismissed', '1'); } catch { /* storage unavailable */ }
+  };
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -119,6 +123,7 @@ export default function AgentPage() {
         );
         updateAgentMessage(messageId, {
           steps: [...stepNames, ...checkpointSteps],
+          timeline: data.timeline,
           currentTask: data.is_done ? undefined : data.current_task,
           waitingForDesktop: !data.is_done && data.recovery?.phase === 'waiting_for_agent',
           response: data.final_response ?? undefined,
@@ -180,12 +185,15 @@ export default function AgentPage() {
       const savedTurns = transcript.length > 0
         ? transcript
         : [{ role: 'user' as const, text: chat.instruction, timestamp: chat.created_at ?? new Date().toISOString() }];
+      const lastAgentTurn = savedTurns.map((turn) => turn.role).lastIndexOf('assistant');
       const restored: ChatMessage[] = savedTurns.map((turn, i) => (
         turn.role === 'user'
           ? { id: `${chatId}-${i}-u`, role: 'user', text: turn.text }
           : {
               id: `${chatId}-${i}-a`, role: 'agent', taskId: chatId, steps: [],
-              response: turn.text, status: 'done', completionStatus: chat.status,
+              // The chat's status describes its latest turn only; repeating
+              // it under every earlier reply showed old warnings everywhere.
+              response: turn.text, status: 'done', completionStatus: i === lastAgentTurn ? chat.status : undefined,
               ...(turn.kind === 'chat' ? { kind: 'chat' as const, sources: turn.sources ?? [] } : {}),
             }
       ));
@@ -206,6 +214,7 @@ export default function AgentPage() {
             {
               id: `${chatId}-recovered-response`, role: 'agent', taskId: chatId,
               steps: (progress.completed_actions ?? []).map((step) => actionLabel(step.tool_name)),
+              timeline: progress.timeline,
               currentTask: progress.is_done ? undefined : progress.current_task,
               response: recoveredResponse ?? undefined,
               status: progress.is_done ? 'done' : 'running',
@@ -473,20 +482,6 @@ export default function AgentPage() {
     </div>
   );
 
-  const floatingModeButton = desktop && (
-    <button
-      onClick={() => void window.xeloraDesktop?.setFloatingMode(!isFloatingMode)}
-      className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-xelora-text-secondary transition-colors hover:bg-xelora-surface-2 hover:text-xelora-text"
-      title={isFloatingMode ? 'Return to the full window' : 'Keep Xelora in a small window on top of Excel'}
-    >
-      {isFloatingMode ? <Maximize2 className="h-3.5 w-3.5" /> : <PictureInPicture2 className="h-3.5 w-3.5" />}
-      {isFloatingMode ? 'Full window' : 'Float over Excel'}
-    </button>
-  );
-  const floatingWindowDragClass = isFloatingMode
-    ? '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag] [&_input]:[-webkit-app-region:no-drag] [&_textarea]:[-webkit-app-region:no-drag] [&_select]:[-webkit-app-region:no-drag]'
-    : '';
-
   const header = (
     <header className="flex h-12 flex-shrink-0 items-center gap-2 px-4">
       <button
@@ -501,14 +496,13 @@ export default function AgentPage() {
       </p>
       <div className="ml-auto flex items-center gap-1.5">
         {desktop ? <LocalAgentBadge /> : <DesktopConnection />}
-        {floatingModeButton}
       </div>
     </header>
   );
 
   if (!hasMessages) {
     return (
-      <div className={`flex h-full flex-col ${floatingWindowDragClass}`}>
+      <div className="flex h-full flex-col">
         {header}
         <div className="flex flex-1 flex-col items-center justify-center px-4 pb-24">
           <div className="w-full max-w-3xl">
@@ -528,6 +522,34 @@ export default function AgentPage() {
                 </button>
               ))}
             </div>
+            {floating.available && !floating.enabled && !floatTipDismissed && (
+              <div className="mt-6 flex items-start gap-3 rounded-xl border border-xelora-border bg-xelora-bg-main px-4 py-3">
+                <PictureInPicture2 className="mt-0.5 h-4 w-4 shrink-0 text-xelora-green" />
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium text-xelora-text">Work side by side with Excel</p>
+                  <p className="mt-0.5 text-xelora-text-secondary">
+                    Float Xelora in a small window on top of Excel and watch every change as it happens. {floating.supportsSizes ? 'Pick small, medium or large, and ' : ''}switch
+                    back any time ({window.xeloraDesktop?.platform === 'darwin' ? '⌘⇧F' : 'Ctrl+Shift+F'}).
+                  </p>
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { floating.toggle(); dismissFloatTip(); }}
+                      className="h-7 rounded-md bg-xelora-text px-2.5 text-xs font-medium text-xelora-surface transition-opacity hover:opacity-90"
+                    >
+                      Float over Excel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={dismissFloatTip}
+                      className="h-7 rounded-md px-2.5 text-xs font-medium text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text"
+                    >
+                      Not now
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -535,7 +557,7 @@ export default function AgentPage() {
   }
 
   return (
-    <div className={`flex h-full flex-col ${floatingWindowDragClass}`}>
+    <div className="flex h-full flex-col">
       {header}
       <div className="flex-1 overflow-y-auto px-4">
         <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10 pt-6">
@@ -564,11 +586,16 @@ export default function AgentPage() {
 }
 
 const STATUS_LINES: Record<string, { icon: typeof CircleCheck; text: string; tone: string }> = {
-  completed: { icon: CircleCheck, text: 'Done and verified in Excel', tone: 'text-xelora-green' },
-  completed_with_warnings: { icon: TriangleAlert, text: 'Done with warnings. Review the result before relying on it.', tone: 'text-xelora-warning' },
-  awaiting_approval: { icon: ListChecks, text: 'Waiting for your reply. Answer the question above, or reply “Confirm” to apply a proposed plan.', tone: 'text-xelora-text-secondary' },
-  failed: { icon: CircleAlert, text: 'Not completed. Nothing unverified was marked as done.', tone: 'text-xelora-error' },
+  completed: { icon: CircleCheck, text: 'Done · checked in Excel', tone: 'text-xelora-green' },
+  completed_with_warnings: { icon: TriangleAlert, text: 'Mostly done · a few items need a quick check', tone: 'text-xelora-warning' },
+  awaiting_approval: { icon: ListChecks, text: 'Waiting for your reply', tone: 'text-xelora-text-secondary' },
+  failed: { icon: CircleAlert, text: 'Not finished · see the details above', tone: 'text-xelora-error' },
 };
+
+/** The agent marks unfinished work with "INCOMPLETE:" for the status line; the reader sees plain prose. */
+function displayResponse(text: string) {
+  return text.replace(/^\s*INCOMPLETE:\s*/i, '');
+}
 
 /** "Searching the web" -> "Searching the web…"; full sentences keep their punctuation. */
 function liveText(text: string) {
@@ -600,7 +627,12 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
   const desktop = useIsDesktop();
   const [stepsOpen, setStepsOpen] = useState(false);
   const running = msg.status === 'running';
-  const hasSteps = msg.steps.length > 0;
+  const timeline: TimelineEntry[] = msg.timeline && msg.timeline.length > 0
+    ? msg.timeline
+    : msg.steps.map((text) => ({ kind: 'step' as const, text, status: 'done' as const }));
+  const stepCount = timeline.filter((entry) => entry.kind === 'step').length;
+  const latestNote = [...timeline].reverse().find((entry) => entry.kind === 'note')?.text;
+  const hasSteps = timeline.length > 0;
   // Excel work gets the steps card; a quick answer (or a message not yet routed) a single status line.
   const excelWork = msg.kind !== 'chat' && (msg.kind === 'task' || msg.taskId > 0);
   const showCard = excelWork && (hasSteps || (running && Boolean(msg.currentTask)));
@@ -646,18 +678,35 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
                 >
                   {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Table2 className="h-4 w-4" strokeWidth={1.75} />}
                   <span className="min-w-0 flex-1 truncate">
-                    {running ? liveText(cardStatus || 'Working in Excel') : `Worked in Excel · ${msg.steps.length} ${msg.steps.length === 1 ? 'step' : 'steps'}`}
+                    {running
+                      ? (latestNote || liveText(cardStatus || 'Working in Excel'))
+                      : `Worked in Excel · ${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`}
                   </span>
                   {running && <Elapsed key={cardStatus ?? ''} />}
                   {hasSteps && <ChevronDown className={`h-4 w-4 transition-transform ${stepsOpen || running ? 'rotate-180' : ''}`} />}
                 </button>
                 {hasSteps && (stepsOpen || running) && (
-                  <ol className="space-y-1.5 border-t border-xelora-border px-3.5 py-3">
-                    {msg.steps.map((step, index) => (
-                      <li key={index} className="flex items-start gap-2 text-sm text-xelora-text-secondary">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-xelora-green" /> {step}
-                      </li>
+                  <ol className="space-y-2 border-t border-xelora-border px-3.5 py-3">
+                    {timeline.map((entry, index) => (
+                      entry.kind === 'note' ? (
+                        <li key={index} className="text-sm leading-6 text-xelora-text">
+                          {entry.text}
+                        </li>
+                      ) : (
+                        <li key={index} className="flex items-start gap-2 text-sm text-xelora-text-secondary">
+                          {entry.status === 'retry'
+                            ? <RotateCw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-xelora-text-muted" />
+                            : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-xelora-green" />}
+                          <span>{entry.status === 'retry' ? `${entry.text} (trying another way)` : entry.text}</span>
+                        </li>
+                      )
                     ))}
+                    {running && (
+                      <li className="flex items-center gap-2 text-sm text-xelora-text-muted">
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                        <span className="min-w-0 truncate">{liveText(cardStatus || 'Working')}</span>
+                      </li>
+                    )}
                   </ol>
                 )}
               </div>
@@ -682,7 +731,7 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
                 <Elapsed key={msg.currentTask ?? ''} />
               </p>
             )}
-            {msg.status === 'done' && msg.response && <Markdown text={msg.response} sources={msg.sources ?? []} />}
+            {msg.status === 'done' && msg.response && <Markdown text={displayResponse(msg.response)} sources={msg.sources ?? []} />}
             {msg.sources && msg.sources.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {msg.sources.map((source) => (

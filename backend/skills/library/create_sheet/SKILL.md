@@ -1,13 +1,13 @@
 ---
 name: create_sheet
 category: structure
-description: "Creates a new, empty worksheet."
+description: "Adds one new, empty worksheet with the given name. Safe to repeat: if the sheet already exists it is reused, not duplicated. For several sheets at once use create_sheets."
 source: migrated from skills/excel_structure.py
 ---
 
 # create_sheet
 
-Creates a new, empty worksheet.
+Adds one new, empty worksheet with the given name. Safe to repeat: if the sheet already exists it is reused, not duplicated. For several sheets at once use create_sheets.
 
 ## Input schema
 

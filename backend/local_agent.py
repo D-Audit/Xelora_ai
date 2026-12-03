@@ -194,8 +194,9 @@ def run_job(job: dict, cloud: CloudClient, *, run=None, log=print) -> None:
             task.log_step(f"Task stopped unexpectedly: {exc}")
             task.is_done = True
             task.final_response = (
-                "INCOMPLETE: The task stopped before its result could be verified. "
-                f"Reason: {exc}"
+                "INCOMPLETE: Something went wrong on my side and the task stopped before I could "
+                "confirm the result. Please check the workbook, then send the request again. "
+                f"\n\n_Details: {exc}_"
             )
             task.chat_transcript.append({"role": "assistant", "text": task.final_response})
 

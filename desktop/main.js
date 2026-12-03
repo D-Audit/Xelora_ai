@@ -162,6 +162,14 @@ function createWindow(startUrl = WEB_APP_URL) {
     mainWindow.loadFile(path.join(__dirname, 'assets', 'offline.html'));
   });
 
+  // Ctrl+Shift+F (Cmd+Shift+F on a Mac) floats Xelora over Excel and back.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.shift && (input.control || input.meta) && input.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      setFloatingMode(!floatingModeEnabled);
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -170,31 +178,71 @@ function createWindow(startUrl = WEB_APP_URL) {
   Menu.setApplicationMenu(null);
 }
 
-function setFloatingMode(enabled) {
+// Floating mode keeps a small Xelora window on top of Excel. Three sizes;
+// the last one chosen is remembered.
+const FLOATING_SIZES = {
+  small: { width: 380, height: 540 },
+  medium: { width: 480, height: 700 },
+  large: { width: 640, height: 860 },
+};
+const floatingFile = () => path.join(app.getPath('userData'), 'floating.json');
+let floatingSize = (() => {
+  try {
+    const { size } = JSON.parse(fs.readFileSync(floatingFile(), 'utf8'));
+    return FLOATING_SIZES[size] ? size : 'medium';
+  } catch {
+    return 'medium';
+  }
+})();
+
+function floatingState() {
+  return { enabled: floatingModeEnabled, size: floatingSize, sizes: Object.keys(FLOATING_SIZES) };
+}
+
+function notifyFloating() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('floating:changed', floatingModeEnabled);
+  mainWindow.webContents.send('floating:state-changed', floatingState());
+}
+
+/** Size the floating window, keeping its bottom-right corner where it is (or the screen corner). */
+function applyFloatingBounds(anchorToCorner) {
+  const current = mainWindow.getBounds();
+  const display = screen.getDisplayMatching(current);
+  const { x, y, width: workWidth, height: workHeight } = display.workArea;
+  const target = FLOATING_SIZES[floatingSize];
+  const width = Math.min(target.width, workWidth - 48);
+  const height = Math.min(target.height, workHeight - 48);
+  const right = anchorToCorner ? x + workWidth - 24 : current.x + current.width;
+  const bottom = anchorToCorner ? y + workHeight - 24 : current.y + current.height;
+  mainWindow.setBounds({
+    x: Math.max(x, Math.min(right - width, x + workWidth - width)),
+    y: Math.max(y, Math.min(bottom - height, y + workHeight - height)),
+    width,
+    height,
+  });
+}
+
+function setFloatingMode(enabled, size) {
+  if (size && FLOATING_SIZES[size]) {
+    floatingSize = size;
+    try { fs.writeFileSync(floatingFile(), JSON.stringify({ size })); } catch { /* not critical */ }
+  }
+  const wasFloating = floatingModeEnabled;
   floatingModeEnabled = Boolean(enabled);
   if (!mainWindow || mainWindow.isDestroyed()) return floatingModeEnabled;
 
   if (floatingModeEnabled) {
     if (!windowBeforeFloating) {
       windowBeforeFloating = {
-      bounds: mainWindow.getBounds(),
-      wasMaximized: mainWindow.isMaximized(),
-      minimumSize: mainWindow.getMinimumSize(),
+        bounds: mainWindow.getBounds(),
+        wasMaximized: mainWindow.isMaximized(),
+        minimumSize: mainWindow.getMinimumSize(),
       };
     }
-
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    const display = screen.getDisplayMatching(windowBeforeFloating.bounds);
-    const { x, y, width: workWidth, height: workHeight } = display.workArea;
-    mainWindow.setMinimumSize(420, 520);
-    const width = Math.min(520, workWidth - 48);
-    const height = Math.min(700, workHeight - 48);
-    mainWindow.setBounds({
-      x: x + workWidth - width - 24,
-      y: y + workHeight - height - 24,
-      width,
-      height,
-    });
+    mainWindow.setMinimumSize(340, 460);
+    applyFloatingBounds(!wasFloating);
   } else if (windowBeforeFloating) {
     mainWindow.setMinimumSize(...windowBeforeFloating.minimumSize);
     if (windowBeforeFloating.wasMaximized) {
@@ -207,7 +255,7 @@ function setFloatingMode(enabled) {
 
   mainWindow.setAlwaysOnTop(floatingModeEnabled, floatingModeEnabled ? 'screen-saver' : 'normal');
   mainWindow.setVisibleOnAllWorkspaces(floatingModeEnabled, { visibleOnFullScreen: floatingModeEnabled });
-  mainWindow.webContents.send('floating:changed', floatingModeEnabled);
+  notifyFloating();
   return floatingModeEnabled;
 }
 
@@ -238,7 +286,8 @@ ipcMain.on('reload', () => {
   if (mainWindow) mainWindow.loadURL(WEB_APP_URL);
 });
 
-ipcMain.handle('floating:set', (_event, enabled) => setFloatingMode(enabled));
+ipcMain.handle('floating:set', (_event, enabled, size) => setFloatingMode(enabled, size));
+ipcMain.handle('floating:state', () => floatingState());
 ipcMain.handle('auth:browser-sign-in', (event, provider) => {
   if (!fromWebApp(event)) throw new Error('Not allowed.');
   return startBrowserSignIn(provider);

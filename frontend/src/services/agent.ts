@@ -37,6 +37,7 @@ export interface TaskProgressResponse {
   sources?: { n: number; title: string; url: string }[];
   current_task?: string;
   completed_actions?: { tool_name: string }[];
+  timeline?: { kind: 'note' | 'step'; text: string; status?: 'done' | 'retry' }[];
   visual_checkpoints?: { after_tool: string; filename: string }[];
   recovery?: {
     phase: string;

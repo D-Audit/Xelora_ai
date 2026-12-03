@@ -105,7 +105,6 @@ def _decode(value):
         return [_decode(item) for item in value]
     return value
 
-
 def export_state(task, fields=None) -> dict:
     """JSON-safe copy of an AgentTask's attributes (all, or just ``fields``)."""
     names = fields if fields is not None else [name for name in vars(task) if name not in _NOT_SYNCED]
@@ -620,8 +619,8 @@ def _server_key(provider: str) -> str:
     }[provider]
 
 
-def _relay_error(status_code: int, message: str) -> Response:
-    body = {"error": {"code": status_code, "message": message, "type": "relay_error"}}
+def _relay_error(status_code: int, message: str, code: str | None = None) -> Response:
+    body = {"error": {"code": code or status_code, "message": message, "type": code or "relay_error"}}
     return Response(content=json.dumps(body), status_code=status_code, media_type="application/json")
 
 
@@ -638,6 +637,13 @@ async def llm_relay(provider: str, path: str, request: Request):
     key = _server_key(provider)
     if not key:
         return _relay_error(503, f"The server has no {provider} API key configured.")
+    from agent import usage as ai_usage
+    try:
+        ai_usage.check_rate(user_id)
+        ai_usage.check_daily(user_id)
+    except ai_usage.BudgetExceeded as exc:
+        # 429 makes the desktop back off and, if it persists, stop cleanly.
+        return _relay_error(429, str(exc), exc.code)
 
     headers = {name: request.headers[name] for name in _FORWARDED_HEADERS if name in request.headers}
     if provider == "anthropic":
@@ -657,6 +663,11 @@ async def llm_relay(provider: str, path: str, request: Request):
         reply = await run_in_threadpool(_send)
     except requests.RequestException as exc:
         return _relay_error(502, f"The model provider could not be reached: {type(exc).__name__}")
+    if reply.status_code < 400:
+        try:
+            ai_usage.record(user_id, ai_usage.usage_from_response(provider, reply.json()))
+        except ValueError:
+            pass
     return Response(
         content=reply.content,
         status_code=reply.status_code,

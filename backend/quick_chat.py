@@ -662,7 +662,49 @@ def _system_prompt(instruction: str, user_id, web: bool, route: bool = False, ex
     return system
 
 
+# Identical stand-alone questions ("what does VLOOKUP do?") are answered from
+# memory for a while instead of paying for the same model call again. Only
+# replies with no web sources, to a first message, about nothing time-bound.
+_ANSWER_CACHE_TTL_SECONDS = 1800
+_ANSWER_CACHE_SIZE = 256
+_answer_cache: dict[tuple, tuple[float, dict]] = {}
+_answer_cache_lock = threading.Lock()
+_TIME_BOUND = re.compile(
+    r"\b(today|now|current|latest|this (week|month|year)|price|rate|news|weather|score|stock|"
+    r"yesterday|tomorrow|my|me|i)\b",
+    re.IGNORECASE,
+)
+
+
+def _answer_cache_key(instruction: str, history, user_id, route: bool, excel_context: bool):
+    text = " ".join(str(instruction or "").lower().split())
+    if history or not text or len(text) > 300 or _TIME_BOUND.search(text):
+        return None
+    return (text, user_id, route, excel_context)
+
+
 def quick_answer(instruction: str, history: list[dict] | None = None, *, user_id=None,
+                 on_status: Callable[[str], None] | None = None, route: bool = False,
+                 excel_context: bool = False) -> dict:
+    """quick_answer, served from a short-lived cache for repeated stand-alone questions."""
+    key = _answer_cache_key(instruction, history, user_id, route, excel_context)
+    if key is not None:
+        with _answer_cache_lock:
+            hit = _answer_cache.get(key)
+            if hit and time.monotonic() - hit[0] < _ANSWER_CACHE_TTL_SECONDS:
+                return dict(hit[1])
+    answer = _quick_answer_uncached(instruction, history, user_id=user_id, on_status=on_status,
+                                    route=route, excel_context=excel_context)
+    if (key is not None and answer.get("route") == "chat" and answer.get("reply")
+            and not answer.get("sources") and not answer.get("failed")):
+        with _answer_cache_lock:
+            if len(_answer_cache) >= _ANSWER_CACHE_SIZE:
+                _answer_cache.pop(min(_answer_cache, key=lambda item: _answer_cache[item][0]))
+            _answer_cache[key] = (time.monotonic(), dict(answer))
+    return answer
+
+
+def _quick_answer_uncached(instruction: str, history: list[dict] | None = None, *, user_id=None,
                  on_status: Callable[[str], None] | None = None, route: bool = False,
                  excel_context: bool = False) -> dict:
     """Return {"route", "reply", "sources"} without Excel, skills, or RAG.

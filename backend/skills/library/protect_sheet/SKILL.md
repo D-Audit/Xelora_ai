@@ -1,13 +1,13 @@
 ---
 name: protect_sheet
 category: advanced
-description: "Locks a sheet from further edits, optionally with a password."
+description: "Locks a sheet against edits, optionally with a password. Do this last: protected sheets reject further changes until unprotected."
 source: migrated from skills/excel_advanced.py
 ---
 
 # protect_sheet
 
-Locks a sheet from further edits, optionally with a password.
+Locks a sheet against edits, optionally with a password. Do this last: protected sheets reject further changes until unprotected.
 
 ## Input schema
 

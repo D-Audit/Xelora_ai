@@ -81,6 +81,117 @@ def reveal_workflow(structured_steps: list) -> list:
     return revealed
 
 
+_TIMELINE_LABELS = {
+    "inspect_workbook": "Reviewed the workbook",
+    "read_range": "Read the data",
+    "select_workbook": "Chose the workbook to work in",
+    "open_workbook": "Opened the workbook",
+    "find_local_files": "Searched your PC for the file",
+    "list_local_folder": "Looked through a folder",
+    "read_local_file": "Read a file",
+    "web_search": "Searched the web",
+    "web_fetch": "Read a web page",
+    "get_excel_version": "Checked your Excel version",
+    "remove_duplicates": "Removed duplicate rows",
+    "sort_range": "Sorted the data",
+    "filter_data": "Filtered the data",
+    "find_replace": "Replaced values",
+    "create_chart": "Created a chart",
+    "create_pivot_table": "Created a PivotTable",
+    "create_sheet": "Added a sheet",
+    "rename_sheet": "Renamed a sheet",
+    "write_table": "Wrote a table",
+    "write_cell": "Wrote a value",
+    "insert_formula": "Added formulas",
+    "apply_formatting": "Applied formatting",
+    "conditional_formatting": "Added conditional formatting",
+    "auto_fit_columns": "Sized the columns",
+    "freeze_panes": "Froze the header row",
+    "save_workbook": "Saved the workbook",
+    "run_excel_code": "Ran a custom workbook step",
+    "arrange_dashboard_layout": "Arranged the dashboard layout",
+}
+# Internal bookkeeping a user would not recognise as a step.
+_QUIET_TOOLS = {"get_execution_capabilities", "search_cached_elements", "ask_user", "screenshot_active_window"}
+
+
+def _short_note(text: str, limit: int = 240) -> str:
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[: end + 1] if end > 60 else cut.rstrip() + "…"
+
+
+def action_label(step: dict) -> str:
+    name = str(step.get("tool_name") or "")
+    label = _TIMELINE_LABELS.get(name)
+    if label is None:
+        native = NATIVE_FEATURE_NAMES.get(name, "")
+        label = native if native and not native.startswith("(") else name.replace("_", " ").capitalize()
+    tool_input = step.get("input") if isinstance(step.get("input"), dict) else {}
+    title = tool_input.get("title") or tool_input.get("chart_title")
+    sheet = tool_input.get("sheet_name") or tool_input.get("new_name") or tool_input.get("name")
+    if name == "web_search" and tool_input.get("query"):
+        return f"{label} \u00b7 {str(tool_input['query'])[:80]}"
+    if name == "web_fetch" and tool_input.get("url"):
+        from urllib.parse import urlsplit
+        return f"{label} \u00b7 {urlsplit(str(tool_input['url'])).netloc or tool_input['url']}"
+    if title:
+        label += f" \u201c{title}\u201d"
+    elif sheet and isinstance(sheet, str) and len(sheet) <= 40:
+        label += f" \u00b7 {sheet}"
+    return label
+
+
+def progress_timeline(structured_steps: list, is_done: bool) -> list[dict]:
+    """What Xelora said and did, in order, for the live view.
+
+    The model's short notes ("Found 14 duplicate rows; removing them") are
+    interleaved with the steps they led to, so the user sees a colleague at
+    work rather than a spinner. The final answer is shown separately, so a
+    note that no step followed is only included while the task is running.
+    """
+    entries: list[dict] = []
+    note = None
+    for step in structured_steps:
+        kind = step.get("type")
+        if kind == "reasoning":
+            text = _short_note(step.get("text"))
+            if text and not text.upper().startswith("INCOMPLETE"):
+                note = text
+        elif kind == "action":
+            name = str(step.get("tool_name") or "")
+            status = step.get("status")
+            if name in _QUIET_TOOLS or status == "awaiting_approval":
+                continue
+            if note:
+                entries.append({"kind": "note", "text": note})
+                note = None
+            entries.append({
+                "kind": "step",
+                "text": action_label(step),
+                "status": "done" if status in {"success", "recovered"} else "retry",
+            })
+        elif kind == "recovery" and step.get("phase") == "recovered" and step.get("text"):
+            entries.append({"kind": "note", "text": _short_note(step["text"])})
+    if note and not is_done:
+        entries.append({"kind": "note", "text": note})
+    # A step that failed and then succeeded is shown once, as done.
+    collapsed: list[dict] = []
+    for entry in entries:
+        if (entry["kind"] == "step" and entry["status"] == "done" and collapsed
+                and collapsed[-1]["kind"] == "step" and collapsed[-1]["status"] == "retry"
+                and collapsed[-1]["text"] == entry["text"]):
+            collapsed[-1] = entry
+            continue
+        if collapsed and collapsed[-1] == entry:
+            continue
+        collapsed.append(entry)
+    return collapsed[-80:]
+
+
 def progress_snapshot(
     structured_steps: list,
     is_done: bool,
@@ -116,6 +227,7 @@ def progress_snapshot(
             for s in visual_checkpoints
         ],
         "decision_explanations": reasoning,
+        "timeline": progress_timeline(structured_steps, is_done),
         "recovery": active_recovery,
         "is_done": is_done,
         "final_response": final_response,

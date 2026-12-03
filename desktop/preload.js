@@ -8,6 +8,14 @@ contextBridge.exposeInMainWorld('xeloraDesktop', {
   isDesktopApp: true,
   setFloatingMode: (enabled) => ipcRenderer.invoke('floating:set', enabled),
   getFloatingMode: () => ipcRenderer.invoke('floating:get'),
+  // Floating sizes (small / medium / large); older builds lack these.
+  setFloatingSize: (size) => ipcRenderer.invoke('floating:set', true, size),
+  getFloatingState: () => ipcRenderer.invoke('floating:state'),
+  onFloatingStateChange: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('floating:state-changed', handler);
+    return () => ipcRenderer.removeListener('floating:state-changed', handler);
+  },
   signInWithBrowser: (provider) => ipcRenderer.invoke('auth:browser-sign-in', provider),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   onFloatingModeChange: (callback) => {

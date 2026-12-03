@@ -1,13 +1,13 @@
 ---
 name: reorder_sheet
 category: structure
-description: "Moves a sheet to a new tab position (0-indexed, left to right)."
+description: "Moves a sheet to a new tab position (0 = first tab), e.g. to put a Dashboard first."
 source: new (gap closure)
 ---
 
 # reorder_sheet
 
-Moves a sheet to a new tab position (0-indexed, left to right).
+Moves a sheet to a new tab position (0 = first tab), e.g. to put a Dashboard first.
 
 ## Input schema
 

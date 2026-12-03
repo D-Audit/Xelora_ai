@@ -6,6 +6,12 @@ export interface ChatSource {
   url: string;
 }
 
+export interface TimelineEntry {
+  kind: 'note' | 'step';
+  text: string;
+  status?: 'done' | 'retry';
+}
+
 export type ChatMessage =
   | { id: string; role: 'user'; text: string; attachment?: string }
   | {
@@ -13,6 +19,8 @@ export type ChatMessage =
       role: 'agent';
       taskId: number;
       steps: string[];
+      /** What Xelora said and did, in order (notes interleaved with steps). */
+      timeline?: TimelineEntry[];
       currentTask?: string;
       response?: string;
       completionStatus?: string;

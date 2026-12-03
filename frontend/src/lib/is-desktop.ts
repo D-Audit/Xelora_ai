@@ -22,6 +22,14 @@ export interface LocalAgentStatus {
   apiUrl: string | null;
 }
 
+export type FloatingSize = 'small' | 'medium' | 'large';
+
+export interface FloatingState {
+  enabled: boolean;
+  size: FloatingSize;
+  sizes: FloatingSize[];
+}
+
 declare global {
   interface Window {
     xelora?: {
@@ -35,6 +43,10 @@ declare global {
       setFloatingMode: (enabled: boolean) => Promise<boolean>;
       getFloatingMode: () => Promise<boolean>;
       onFloatingModeChange: (callback: (enabled: boolean) => void) => () => void;
+      /** Floating sizes; present in Xelora Desktop builds that support them. */
+      setFloatingSize?: (size: FloatingSize) => Promise<boolean>;
+      getFloatingState?: () => Promise<FloatingState>;
+      onFloatingStateChange?: (callback: (state: FloatingState) => void) => () => void;
       /** Opens Google/Microsoft sign-in in the system browser (desktop/main.js). */
       signInWithBrowser?: (provider: 'google' | 'microsoft') => Promise<boolean>;
       /** Matches the window's title bar to the app theme (desktop/main.js). */

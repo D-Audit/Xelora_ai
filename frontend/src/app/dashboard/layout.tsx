@@ -7,6 +7,7 @@ import { useUIStore } from '@/stores/ui-store';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Topbar } from '@/components/dashboard/topbar';
 import { LocalAgentBridge } from '@/components/desktop/local-agent';
+import { DesktopTitleBar } from '@/components/desktop/title-bar';
 import { isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +17,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const pathname = usePathname();
   const isChatWorkspace = pathname === '/dashboard/agent';
-  const inApp = useIsDesktop() || webAppEnabled;
+  const desktop = useIsDesktop();
+  const inApp = desktop || webAppEnabled;
 
   useEffect(() => {
     // Backstop for src/proxy.ts: the workspace only runs in Xelora Desktop.
@@ -42,7 +44,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!isAuthenticated) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-xelora-bg-main">
+    <div className="flex h-screen flex-col overflow-hidden bg-xelora-bg-main">
+      {desktop && <DesktopTitleBar />}
+    <div className="flex min-h-0 flex-1 overflow-hidden">
       <LocalAgentBridge />
       <div className="hidden lg:flex flex-shrink-0">
         <Sidebar collapsed={sidebarCollapsed} />
@@ -70,6 +74,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+    </div>
     </div>
   );
 }

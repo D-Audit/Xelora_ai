@@ -83,9 +83,21 @@ def _action_label(tool_name: str) -> str:
         return "Checking the Excel window"
     if tool_name == "run_excel_code":
         return "Running a custom Excel step"
-    from agent.reveal import NATIVE_FEATURE_NAMES
+    from agent.reveal import _TIMELINE_LABELS, NATIVE_FEATURE_NAMES
+    if tool_name in _TIMELINE_LABELS:
+        done = _TIMELINE_LABELS[tool_name]
+        # "Removed duplicate rows" -> "Removing duplicate rows" for the live line.
+        verb, _, rest = done.partition(" ")
+        live = {"Reviewed": "Reviewing", "Read": "Reading", "Chose": "Choosing", "Opened": "Opening",
+                "Searched": "Searching", "Looked": "Looking", "Checked": "Checking", "Removed": "Removing",
+                "Sorted": "Sorting", "Filtered": "Filtering", "Replaced": "Replacing", "Created": "Creating",
+                "Added": "Adding", "Renamed": "Renaming", "Wrote": "Writing", "Applied": "Applying",
+                "Sized": "Sizing", "Froze": "Freezing", "Saved": "Saving", "Ran": "Running",
+                "Arranged": "Arranging"}.get(verb)
+        if live:
+            return f"{live} {rest}"
     label = NATIVE_FEATURE_NAMES.get(tool_name)
-    return f"Working in Excel: {label}" if label else f"Working in Excel ({tool_name})"
+    return f"Working in Excel: {label}" if label else "Working in Excel"
 
 
 def _run_skill_with_timeout(
@@ -211,6 +223,7 @@ class AgentTask:
         # of the same attempt again.
         self.failures_by_tool = {}
         self.research_hinted = []
+        self.identical_failures = {}
         # A task may be actively recovering after a failed action. This is
         # visible to the user, but it never authorizes overlapping or
         # speculative Excel writes. The executor remains serial.
@@ -237,6 +250,8 @@ class AgentTask:
         self.delivery_contract_repair_requests = 0
         self.owns_new_workbook = False
         self.workbook_path = None
+        # A file the user attached that was not open in Excel at task start.
+        self.attached_file_name = None
         # One automatic reopen is helpful after an accidental close, but a
         # loop that keeps reopening a window a user deliberately closed is
         # not respectful or reliable.
@@ -289,6 +304,26 @@ class AgentTask:
                     "content": (
                         f"The user answered your question: {correction}\n\n"
                         "Continue the original request with this answer."
+                    ),
+                })
+            elif self.awaiting_approval and not _is_hold_reply(correction):
+                # A reply to a proposed plan, in whatever words ("confirm",
+                # "proceed with executing this plan", "ok go", "yes but use
+                # RWF"), continues the SAME request. Matching a short list
+                # of exact words made "proceed with executing this plan" a
+                # brand-new instruction that had lost the original request,
+                # so the agent proposed the plan again. The model reads the
+                # reply and judges it; the controller only keeps the context.
+                self.awaiting_approval = False
+                self.defer_excel_until_approval = False
+                self.messages.append({
+                    "role": "user",
+                    "content": (
+                        f"The user replied to your proposed plan: \"{correction}\"\n\n"
+                        "Treat any approval, in any wording, as the go-ahead: carry out the "
+                        "original request below now with the tools, applying any changes the "
+                        "reply asks for. Do not ask for confirmation again.\n\n"
+                        f"Original request:\n{self.instruction}"
                     ),
                 })
             else:
@@ -345,6 +380,7 @@ class AgentTask:
             self.execution_plan = None
             self.progress_log = []
             self.retry_counts = {}
+            self.identical_failures = {}
             self.text_only_action_retry_used = False
             self.final_verification_requested = False
             self.formula_error_repair_requested = False
@@ -366,6 +402,10 @@ class AgentTask:
             self.visual_checkpoints = []
             self.visual_checkpoint_unavailable = False
             self.chat_transcript.append({"role": "user", "text": correction})
+        # Progress tracking belongs to one run. Carried over, the counters
+        # from the previous turn (and the minutes the user spent typing)
+        # ended a fresh run at once with "lack of progress".
+        _reset_progress_tracking(self)
 
     def log_step(self, message: str):
         self.progress_log.append(message)
@@ -443,6 +483,83 @@ def _is_explicit_approval(message: str) -> bool:
         "confirm", "confirmed", "approve", "approved", "yes", "yes proceed",
         "yes, proceed", "go ahead", "go ahead and do it", "proceed", "do it",
     }
+
+
+_HOLD_REPLY = re.compile(
+    r"^\s*(no|nope|not yet|wait|hold on|hold|stop|cancel|don'?t|do not|never ?mind|pause)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_hold_reply(message: str) -> bool:
+    """Whether a reply to a proposed plan withholds the go-ahead ("no", "wait")."""
+    return bool(_HOLD_REPLY.match(message or ""))
+
+
+_GO_AHEAD_REQUEST = re.compile(
+    r"\b(reply|respond|type|say)\s+[\"“']?(confirm|yes|approve|go)\b"
+    r"|\b(shall|should|may|can)\s+i\s+(proceed|go ahead|start|continue|begin)\b"
+    r"|\bwould you like me to\b|\bdo you want me to\b|\bplease (confirm|approve)\b"
+    r"|\bonce you (confirm|approve)\b|\bwith your (approval|confirmation)\b",
+    re.IGNORECASE,
+)
+
+
+def _asks_for_go_ahead(text: str) -> bool:
+    """Whether a reply stops to ask the user for permission or a decision."""
+    return bool(_GO_AHEAD_REQUEST.search(text or "")) or (text or "").rstrip().endswith("?")
+
+
+def _has_meaningful_workbook_change(task) -> bool:
+    return any(
+        step.get("type") == "action"
+        and step.get("tool_name") not in _OBSERVATION_TOOL_NAMES
+        and step.get("tool_name") not in {"select_workbook", "open_workbook", "ask_user"}
+        and step.get("status") == "success"
+        and isinstance(step.get("result"), dict)
+        and step["result"].get("verified") is True
+        for step in task.structured_steps
+    )
+
+
+def _spending_limit_reached(task) -> str | None:
+    """A user-facing reason to stop when a token cap is reached, else None."""
+    from agent import usage as ai_usage
+
+    totals = getattr(task, "token_usage", None) or {}
+    if config.TASK_TOKEN_BUDGET and ai_usage.total_tokens(totals) >= config.TASK_TOKEN_BUDGET:
+        return ("This request reached the AI usage limit for a single task, so I stopped here to keep "
+                "costs under control. What I finished stays in the workbook; send the remaining part "
+                "as a new message and I'll continue.")
+    if "/agent-link/llm" not in config.OPENAI_BASE_URL:
+        try:
+            ai_usage.check_daily(getattr(task, "user_id", None))
+        except ai_usage.BudgetExceeded as exc:
+            return str(exc)
+    return None
+
+
+_SIMPLE_REQUEST_MARKERS = re.compile(
+    r"dashboard|report|analy|pivot|chart|graph|model|forecast|reconcil|clean|dedup|duplicate|"
+    r"summar|template|tracker|budget|invoice|\bthen\b|\band\b.*\band\b|\n",
+    re.IGNORECASE,
+)
+
+
+def _is_simple_request(instruction: str) -> bool:
+    """A short, single-step request (bold a row, sort column B, rename a sheet).
+
+    Such requests run on the lighter, cheaper model setup; anything with
+    several parts or real analysis keeps the full reasoning setup.
+    """
+    text = " ".join(str(instruction or "").split())
+    return 0 < len(text) <= 140 and not _SIMPLE_REQUEST_MARKERS.search(text)
+
+
+def _reset_progress_tracking(task) -> None:
+    task._progress_step_count = len(getattr(task, "structured_steps", []) or [])
+    task._turns_without_progress = 0
+    task._progress_nudged = False
 
 
 def _is_plan_acknowledgement(message: str) -> bool:
@@ -1751,8 +1868,47 @@ def _formula_error_summary(errors: list[dict], limit: int = 12) -> str:
 
 _NOT_EXECUTED_STATUSES = {
     "rejected_by_sandbox", "invalid_arguments", "disabled", "tool_not_authorized",
-    "authenticated_file_access_required",
+    "authenticated_file_access_required", "repeated_failure_blocked",
 }
+
+# Read-only tools with no Excel or desktop state: several in one model turn
+# run at the same time instead of one after another.
+PARALLEL_SAFE_TOOLS = frozenset({
+    "web_search", "web_fetch", "list_workspace_files", "read_workspace_file",
+    "search_workspace_files", "get_workspace_file_metadata",
+    "find_local_files", "list_local_folder", "read_local_file",
+})
+# The same call (tool + identical arguments) failing this many times is a
+# loop, not bad luck: it is refused and the model must change its approach.
+MAX_IDENTICAL_FAILURES = 2
+
+
+def _prefetch_parallel_calls(task, calls) -> dict:
+    """Run independent read-only calls concurrently; results keyed by id(call)."""
+    batch = [call for call in calls if _tool_call_name(call) in PARALLEL_SAFE_TOOLS]
+    if len(batch) < 2:
+        return {}
+    import contextvars
+
+    def run(call):
+        return dispatch_action(
+            _tool_call_name(call), providers.tool_input(call),
+            workbook_name=task.workbook_name, excel_app_pid=task.excel_app_pid,
+            user_id=task.user_id,
+            file_access_authorized=bool(getattr(task, "has_authenticated_user", False)),
+            cua_observed_targets=task.cua_observed_targets,
+        )
+
+    results = {}
+    with _heartbeat(task, f"Running {len(batch)} lookups at once"):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(batch))) as pool:
+            futures = {id(call): pool.submit(contextvars.copy_context().run, run, call) for call in batch}
+            for key, future in futures.items():
+                try:
+                    results[key] = future.result()
+                except Exception as exc:
+                    results[key] = ({"verified": False, "status": "error", "error": str(exc)}, "error", None)
+    return results
 
 
 def _is_unresolved_workbook_action(step: dict) -> bool:
@@ -1823,7 +1979,7 @@ def _answered_from_workbook_data(task: AgentTask) -> bool:
     plan looks) and nothing is left unresolved.
     """
     steps = [step for step in task.structured_steps if step.get("type") == "action"]
-    if any(_is_unresolved_workbook_action(step) for step in steps):
+    if _unresolved_actions(task):
         return False
     return any(
         step.get("tool_name") in _DATA_READING_TOOLS and step.get("status") == "success"
@@ -1849,9 +2005,7 @@ def _build_final_response_reality_check(task: AgentTask, ai_final_text: str) -> 
     action_steps = [
         step for step in task.structured_steps if step.get("type") == "action"
     ]
-    failed_or_unresolved = [
-        step for step in action_steps if _is_unresolved_workbook_action(step)
-    ]
+    failed_or_unresolved = _unresolved_actions(task)
     meaningful_verified_actions = [
         step for step in action_steps
         if step.get("tool_name") not in _OBSERVATION_TOOL_NAMES
@@ -1859,51 +2013,130 @@ def _build_final_response_reality_check(task: AgentTask, ai_final_text: str) -> 
         and isinstance(step.get("result"), dict)
         and step["result"].get("verified") is True
     ]
+    summary = _strip_incomplete_marker(ai_final_text)
 
     # A completion paragraph is not evidence that Excel changed.  This also
-    # keeps a text-only Gemini response from being shown above a red failure
+    # keeps a text-only response from being shown above a red failure
     # status, which previously made the user see two contradictory results.
     if (task.started_in_execution_mode and not meaningful_verified_actions
             and not _non_workbook_task_evidence(task) and not _answered_from_workbook_data(task)):
         if action_steps:
-            detail = "Xelora did not make a verified workbook change."
+            detail = ("I wasn't able to complete the changes in Excel this time, so your workbook "
+                      "has not been changed.")
         else:
-            detail = "The model returned a text-only response without running an Excel tool."
+            detail = "I couldn't get started in Excel on this one, so nothing has been changed yet."
+        reason = _strip_incomplete_marker(ai_final_text) if _is_incomplete(ai_final_text) else ""
         return (
-            "INCOMPLETE: " + detail + " "
-            "The requested task was not completed and no workbook result should be relied on."
+            "INCOMPLETE: " + detail
+            + (f"\n\n{reason}" if reason else "")
+            + "\n\nSend the request again and I'll pick it up, or tell me what to change in the approach."
         )
 
     contract = getattr(task, "last_delivery_contract", None)
     if isinstance(contract, dict) and contract.get("verified") is False:
-        missing = "; ".join(str(item) for item in contract.get("missing", []))
-        return (
-            "INCOMPLETE: The workbook did not meet the requested deliverables. "
-            + (missing or "The final workbook evidence was incomplete.")
+        missing = [str(item) for item in contract.get("missing", []) if str(item).strip()]
+        return _with_attention_list(
+            summary, missing or ["the final check of the workbook could not be completed"],
         )
 
     if not failed_or_unresolved:
         return ai_final_text
 
-    failed_names = []
+    items = []
     for step in failed_or_unresolved:
-        name = _user_facing_action_name(step.get("tool_name", "unknown"))
-        if name not in failed_names:
-            failed_names.append(name)
+        item = _describe_action_for_user(step)
+        if item not in items:
+            items.append(item)
+    # Model prose is not evidence: whatever it says, the items the live
+    # workbook did not confirm are named plainly right under it.
+    return _with_attention_list(summary, items)
 
-    # A model's prose is not evidence. Never place its completion claims next
-    # to an unverified action, because that tells the user a chart/formula
-    # exists when the live workbook did not confirm it.
+
+def _is_incomplete(text: str | None) -> bool:
+    return str(text or "").lstrip().upper().startswith("INCOMPLETE:")
+
+
+def _strip_incomplete_marker(text: str | None) -> str:
+    text = str(text or "").strip()
+    if _is_incomplete(text):
+        text = text.lstrip()[len("INCOMPLETE:"):].strip()
+    return text
+
+
+def _with_attention_list(summary: str, items: list[str]) -> str:
+    """The model's summary, then exactly what still needs attention.
+
+    Keeps the "INCOMPLETE:" marker for the status policy; the app shows the
+    rest as a normal message with a "needs a quick check" status.
+    """
+    marker = "\n\n**Still needs attention**\n"
+    summary = _strip_incomplete_marker(summary)
+    if marker in summary:
+        # Already listed once (an earlier check); add to the same list.
+        summary, _, rest = summary.partition(marker)
+        earlier = [line[2:] for line in rest.split("\n\n")[0].splitlines() if line.startswith("- ")]
+        items = earlier + [item for item in items if item not in earlier]
+    bullets = "\n".join(f"- {item[0].upper() + item[1:] if item else item}" for item in items)
+    lead = summary or "Here's where this stands."
     return (
-        "INCOMPLETE: Xelora could not verify every requested Excel change. "
-        f"Unverified action(s): {', '.join(failed_names)}. "
-        "It will not claim that an unverified result was created. "
-        "Please check the workbook before relying on it."
+        "INCOMPLETE: " + lead
+        + marker + bullets
+        + "\n\nI couldn't confirm these in the workbook, so please check them before relying on "
+        "them. Say *continue* and I'll finish them."
     )
 
 
+def _action_target(step: dict) -> tuple:
+    tool_input = step.get("input") if isinstance(step.get("input"), dict) else {}
+    keys = ("sheet_name", "sheet", "target_sheet", "range", "cell", "cell_range", "reference",
+            "title", "chart_title", "name", "new_name", "file_name", "path")
+    return tuple((key, str(tool_input[key])) for key in keys if tool_input.get(key) not in (None, ""))
+
+
+def _unresolved_actions(task) -> list[dict]:
+    """Unresolved workbook actions, minus those a later attempt fixed.
+
+    A failed step that was retried and then succeeded (same tool, same
+    target) is recovered work, not an open problem. Counting it made a
+    finished workbook report "INCOMPLETE".
+    """
+    steps = [step for step in task.structured_steps if step.get("type") == "action"]
+    unresolved = []
+    for index, step in enumerate(steps):
+        if not _is_unresolved_workbook_action(step):
+            continue
+        target = _action_target(step)
+        fixed_later = any(
+            later.get("tool_name") == step.get("tool_name")
+            and later.get("status") == "success"
+            and isinstance(later.get("result"), dict)
+            and later["result"].get("verified") is True
+            and (not target or _action_target(later) == target)
+            for later in steps[index + 1:]
+        )
+        if not fixed_later:
+            unresolved.append(step)
+    return unresolved
+
+
+def _describe_action_for_user(step: dict) -> str:
+    name = _user_facing_action_name(step.get("tool_name", "unknown"))
+    tool_input = step.get("input") if isinstance(step.get("input"), dict) else {}
+    title = tool_input.get("title") or tool_input.get("chart_title") or tool_input.get("new_name")
+    sheet = tool_input.get("sheet_name") or tool_input.get("sheet") or tool_input.get("target_sheet")
+    where = tool_input.get("range") or tool_input.get("cell") or tool_input.get("cell_range")
+    detail = ""
+    if title:
+        detail += f" \u201c{title}\u201d"
+    if sheet:
+        detail += f" on the {sheet} sheet"
+    if where and not title:
+        detail += f" ({where})"
+    return name + detail
+
+
 def _user_facing_action_name(tool_name: str) -> str:
-    return {
+    known = {
         "activate_ribbon_tab": "opening an Excel tab",
         "go_to_range": "selecting a cell or range",
         "hotkey": "using an Excel keyboard shortcut",
@@ -1914,7 +2147,15 @@ def _user_facing_action_name(tool_name: str) -> str:
         "double_click": "opening an Excel control",
         "scroll": "navigating Excel",
         "create_clustered_column_chart": "creating a clustered column chart",
-    }.get(tool_name, "an Excel action")
+        "run_excel_code": "a custom workbook step",
+    }
+    if tool_name in known:
+        return known[tool_name]
+    from agent.reveal import NATIVE_FEATURE_NAMES
+    label = NATIVE_FEATURE_NAMES.get(tool_name)
+    if label and ">" not in label and not label.startswith("("):
+        return label[0].lower() + label[1:]
+    return tool_name.replace("_", " ").strip() or "a workbook step"
 
 
 class _ObservationToolNames(frozenset):
@@ -2212,7 +2453,11 @@ def _usable_before_workbook_choice(tool_name: str) -> bool:
 
 def _fail_to_start_excel(task: AgentTask, exc: Exception) -> bool:
     task.is_done = True
-    task.final_response = f"INCOMPLETE: Xelora could not start Excel. Reason: {exc}"
+    task.final_response = (
+        "INCOMPLETE: I couldn't start Excel on your PC, so nothing has been changed. "
+        "Please make sure Excel is installed and not showing a dialog box, then send the request again."
+        f"\n\n_Details: {exc}_"
+    )
     task.chat_transcript.append({"role": "assistant", "text": task.final_response})
     task.log_step(task.final_response)
     return False
@@ -2267,6 +2512,43 @@ def _prepare_workbook_choice(task: AgentTask) -> bool:
     return True
 
 
+def _workbook_key(name) -> str:
+    return re.sub(r"\.(xlsx|xlsm|xlsb|xls|csv)$", "", str(name or "").strip().casefold())
+
+
+def _resolve_named_workbook(task: AgentTask) -> bool:
+    """Bind a task started with a file name (an attachment) to the real workbook.
+
+    If a workbook of that name is open in Excel, use it. Otherwise the model
+    locates the file (on the PC, or the copy uploaded to Xelora) before any
+    workbook tool runs. False only when Excel cannot start.
+    """
+    from skills.excel_shared import ExcelUnavailableError, list_open_workbooks
+
+    try:
+        with _heartbeat(task, "Looking for your file in Excel"):
+            snapshot = list_open_workbooks()
+    except ExcelUnavailableError as exc:
+        return _fail_to_start_excel(task, exc)
+    except Exception as exc:
+        task.log_step(f"Could not list the open workbooks ({exc}).")
+        snapshot = []
+    task.open_workbooks_snapshot = snapshot
+    wanted = _workbook_key(task.workbook_name)
+    match = next((book for book in snapshot if _workbook_key(book.get("workbook_name")) == wanted), None)
+    if match is not None:
+        task.workbook_name = match.get("workbook_name") or task.workbook_name
+        task.excel_app_pid = match.get("excel_app_pid")
+        task.workbook_path = match.get("file_path") or task.workbook_path
+        task.log_step(f"Found {task.workbook_name} open in Excel.")
+        return True
+    task.attached_file_name = task.workbook_name
+    task.workbook_name = None
+    task.workbook_choice_pending = True
+    task.log_step(f"{task.attached_file_name} isn't open in Excel yet; locating it.")
+    return True
+
+
 def _workbook_on_demand(task: AgentTask) -> dict | None:
     """A workbook tool was called before any workbook was chosen.
 
@@ -2297,6 +2579,8 @@ def _workbook_on_demand(task: AgentTask) -> dict | None:
             "No workbook is chosen for this task yet. First call select_workbook (choice='open' with "
             "one of the open workbooks below, or choice='new'), open_workbook for a file path, or "
             "ask_user if it is unclear which the user means."
+            + (f" The user attached '{task.attached_file_name}': locate and open that file first."
+               if getattr(task, "attached_file_name", None) else "")
         ),
         "open_workbooks": listing or "(none open)",
     }
@@ -2328,8 +2612,16 @@ def _workbook_choice_context(task: AgentTask) -> str:
         return ""
     books = task.open_workbooks_snapshot or []
     listing = "\n".join(_describe_open_workbook(book) for book in books) or "- (no workbooks are open)"
+    attached = getattr(task, "attached_file_name", None)
+    attached_note = (
+        f"\nThe user attached the file '{attached}' and this request is about it. It is not open in "
+        "Excel. Find it on the PC with find_local_files and open it with open_workbook. If it is not "
+        "on the PC, start a new workbook (select_workbook choice='new') and bring the uploaded copy in "
+        "with import_workspace_file_to_sheet. Do not work in any other workbook.\n"
+        if attached else ""
+    )
     return (
-        "\n\nWORKBOOK NOT CHOSEN YET. OPEN WORKBOOKS in the user's Excel right now:\n" + listing
+        "\n\nWORKBOOK NOT CHOSEN YET." + attached_note + " OPEN WORKBOOKS in the user's Excel right now:\n" + listing
         + "\nDecide which workbook this request belongs in (see WHICH WORKBOOK) before any other "
         "workbook tool: select_workbook, open_workbook for a named file path, or ask_user if unclear.\n"
     )
@@ -2453,7 +2745,7 @@ def get_task_completion_status(task: AgentTask) -> str:
         step for step in verified_actions
         if step.get("tool_name") not in _OBSERVATION_TOOL_NAMES
     ]
-    unresolved = [step for step in actions if _is_unresolved_workbook_action(step)]
+    unresolved = _unresolved_actions(task)
     final_text = (task.final_response or "").lstrip().upper()
     explicitly_incomplete = final_text.startswith("INCOMPLETE:") or "VERIFIED STATUS CHECK:" in final_text
 
@@ -2525,12 +2817,20 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 return task
     if not config.VISUAL_ONLY_MODE:
         from skills.excel_shared import bind_workbook_context
+        if (task.workbook_name and task.excel_app_pid is None and not task.workbook_path
+                and can_start_excel_session):
+            # An attached file is only a name until it is found: binding to a
+            # workbook that is not open made every later Excel step fail.
+            if not _resolve_named_workbook(task):
+                return task
         if task.workbook_name:
             # A follow-up or an attached file: stay on the task's workbook.
             task.workbook_choice_pending = False
             if can_start_excel_session:
                 bind_workbook_context(task.workbook_name, task.excel_app_pid)
                 _keep_excel_visible(task)
+        elif getattr(task, "attached_file_name", None) and can_start_excel_session:
+            pass  # the model locates the attached file first (see _workbook_choice_context)
         elif can_start_excel_session:
             if not _prepare_workbook_choice(task):
                 return task
@@ -2612,6 +2912,11 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             "Do not ask the user to describe the screen or confirm that Excel should be opened."
         )
     steps_taken = 0
+    model_turns = 0
+    _reset_progress_tracking(task)
+    task.simple_request = _is_simple_request(task.instruction)
+    task.escalated = False
+    task.token_usage = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "calls": 0}
 
     from knowledge.rag import bind_user_context
     bind_user_context(task.user_id)
@@ -2685,53 +2990,47 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             )
             break
 
-        # Progress tracking: detect if agent is stuck
-        import time
-        current_time = time.time()
-        if not hasattr(task, '_last_progress_time'):
-            task._last_progress_time = current_time
-            task._last_step_count = len(task.structured_steps)
-            task._stall_count = 0
-        
-        # Check if progress has been made since last check
-        steps_since_last = len(task.structured_steps) - task._last_step_count
-        time_since_last = current_time - task._last_progress_time
-        
-        if steps_since_last == 0 and time_since_last > 30:
-            # No progress in 30 seconds
-            task._stall_count += 1
-            task.log_step(f"⚠️ No new step for {int(time_since_last)}s; asking the AI to continue with the plan.")
-            
-            if task._stall_count >= 3:
-                # Stalled 3 times - terminate
-                task.log_step("🛑 Agent terminated: stuck in a loop with no progress.")
+        # Stuck detection counts model turns that produced nothing new, never
+        # wall-clock time: a reasoning model can legitimately think for a
+        # minute, and that is work, not a stall.
+        if len(task.structured_steps) > task._progress_step_count:
+            task._progress_step_count = len(task.structured_steps)
+            task._turns_without_progress = 0
+        elif model_turns > 0:
+            task._turns_without_progress += 1
+            if task._turns_without_progress >= 4:
+                task.log_step("Stopping: several turns in a row produced no new step.")
                 task.is_done = True
-                task.final_response = "INCOMPLETE: Agent terminated due to lack of progress. The task may require manual intervention."
+                task.final_response = _build_final_response_reality_check(
+                    task,
+                    "INCOMPLETE: I paused here because I wasn't making further progress. What I've "
+                    "already done stays in the workbook. Tell me which part to focus on, or say "
+                    "*continue*, and I'll pick it up from there.",
+                )
                 task.chat_transcript.append({"role": "assistant", "text": task.final_response})
                 break
-            
-            # Force the model to continue with a reminder
-            task.messages.append({
-                "role": "user",
-                "content": (
-                    f"You have not made progress for {int(time_since_last)} seconds. "
-                    "Call the next tool your plan needs now (for example write_table, "
-                    "insert_formula, format_range, or create_chart); do not only describe it. "
-                    "If every requested item is already verified, give your final answer. "
-                    "If you are blocked, say exactly what is blocking you."
-                ),
-            })
-            task._last_progress_time = current_time
-            continue
-        
-        if steps_since_last > 0:
-            # Progress was made - reset stall counter
-            task._stall_count = 0
-            task._last_progress_time = current_time
-            task._last_step_count = len(task.structured_steps)
+            if task._turns_without_progress >= 2 and not task._progress_nudged:
+                task._progress_nudged = True
+                task.messages.append({
+                    "role": "user",
+                    "content": (
+                        "No new step was taken in the last turns. Call the next tool the request "
+                        "needs now; do not only describe it. If every requested item is verified, "
+                        "give your final answer. If you are blocked, say exactly what blocks you."
+                    ),
+                })
+        model_turns += 1
+
+        limit_message = _spending_limit_reached(task)
+        if limit_message:
+            task.log_step(limit_message)
+            task.is_done = True
+            task.final_response = _build_final_response_reality_check(task, "INCOMPLETE: " + limit_message)
+            task.chat_transcript.append({"role": "assistant", "text": task.final_response})
+            break
 
         try:
-            with _heartbeat(task, "Thinking about the next step"):
+            with _heartbeat(task, "Thinking"):
                 active_provider = providers.active_provider_name(task)
                 if active_provider == "claude":
                     tool_calls, text_blocks, stop_reason = providers.call_claude(task, system_prompt)
@@ -2750,6 +3049,14 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 else:
                     tool_calls, text_blocks, stop_reason = providers.call_gemini(task, system_prompt)
         except Exception as exc:
+            if getattr(exc, "code", "") == "budget_exceeded":
+                task.is_done = True
+                task.final_response = _build_final_response_reality_check(
+                    task, f"INCOMPLETE: {exc} What I finished before this stays in the workbook."
+                )
+                task.log_step(str(exc))
+                task.chat_transcript.append({"role": "assistant", "text": task.final_response})
+                break
             if providers.activate_available_provider_fallback(task, exc):
                 # The fallback begins from a clean, provider-neutral user turn
                 # and must inspect the persisted live workbook before writing.
@@ -2762,9 +3069,10 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             # unexpectedly". No keyboard recovery actions are sent here.
             task.is_done = True
             task.final_response = (
-                "INCOMPLETE: Xelora could not reach an AI model to continue this task. "
-                f"Reason: {exc}. No additional workbook input was sent after this failure; "
-                "retry the task after the model service is available."
+                "INCOMPLETE: I lost my connection to the AI service partway through, so I stopped "
+                "here rather than guess. Anything already done stays in the workbook; send the "
+                "request again in a moment and I'll continue."
+                f"\n\n_Details: {exc}_"
             )
             task.log_step(task.final_response)
             task.chat_transcript.append({"role": "assistant", "text": task.final_response})
@@ -2784,8 +3092,8 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 # as a finished task.
                 task.is_done = True
                 task.final_response = (
-                    "INCOMPLETE: The AI provider returned no action and no response text. "
-                    "No workbook change was made. Retry after the model service is available."
+                    "INCOMPLETE: The AI service didn't send back a response, so I stopped without "
+                    "changing anything further. Please send the request again in a moment."
                 )
                 task.log_step(task.final_response)
                 task.chat_transcript.append({"role": "assistant", "text": task.final_response})
@@ -2822,18 +3130,39 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 })
                 continue
             
-            if not has_attempted_action and not task.text_only_action_retry_used:
+            seeks_go_ahead = _asks_for_go_ahead(text_response)
+            changed_workbook = _has_meaningful_workbook_change(task)
+            if (
+                not task.text_only_action_retry_used
+                and getattr(task, "route_requires_workbook", True)
+                and not changed_workbook
+                and (not has_attempted_action or seeks_go_ahead)
+                and not _answered_from_workbook_data(task)
+            ):
                 task.text_only_action_retry_used = True
-                task.log_step("The model replied without using Excel. Requesting an inspection before completion.")
+                task.log_step("Getting straight to work on your request.")
                 task.messages.append({
                     "role": "user",
                     "content": (
-                        "Do not provide a text-only plan. Use the available Excel tools now: "
-                        "first inspect the active workbook, then perform the requested changes. "
-                        "Only report completion after attempting real workbook actions."
+                        "The user's message is already the instruction to do this work, so do not "
+                        "propose a plan or ask them to confirm it. Carry the request out now with the "
+                        "tools (inspect first if you have not). If the request was only a question "
+                        "about the data, answer it. Ask (ask_user) only if an answer would really "
+                        "change the result."
                     ),
                 })
                 continue
+            if seeks_go_ahead and not changed_workbook:
+                # The model still stopped on a question or a plan. Treat it
+                # as a question: the user's reply, in any words, continues
+                # this same request instead of starting a new one.
+                task.awaiting_answer = True
+                task.awaiting_approval = True
+                task.is_done = True
+                task.final_response = text_blocks[-1]
+                task.chat_transcript.append({"role": "assistant", "text": task.final_response})
+                task.structured_steps.append({"type": "question", "text": task.final_response})
+                break
             action_steps = [
                 step for step in task.structured_steps if step.get("type") == "action"
             ]
@@ -2981,7 +3310,9 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                         "content": (
                             "The automatic workbook-wide formula audit found Excel errors. Do not finish. "
                             "Inspect the affected sheets, correct each formula with insert_formula (never codegen), "
-                            "then call inspect_workbook with NO sheet_name again. Errors: "
+                            "then call inspect_workbook with NO sheet_name again. If you are not sure why a "
+                            "formula errors (for example #NAME? from a function this Excel version lacks), "
+                            "web_search the function and error first. Errors: "
                             + error_summary
                         ),
                     })
@@ -3051,33 +3382,22 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             task.is_done = True
             final_text = text_blocks[-1] if text_blocks else "Task complete."
             if requires_final_verification and has_attempted_action and not has_final_inspection:
-                final_text = (
-                    "INCOMPLETE: a final inspection of the workbook was not successfully completed, "
-                    "so the requested work cannot be verified.\n\n" + final_text
-                )
+                final_text = _with_attention_list(final_text, [
+                    "the final check of the workbook didn't complete, so I couldn't confirm the result"
+                ])
             elif formula_audit is not None and formula_audit.get("verified") is not True:
-                final_text = (
-                    "INCOMPLETE: Xelora could not complete its workbook-wide formula-error audit, "
-                    "so the workbook cannot be verified.\n\n" + final_text
-                )
+                final_text = _with_attention_list(final_text, [
+                    "I couldn't finish scanning every formula for errors"
+                ])
             elif formula_errors:
-                final_text = (
-                    "INCOMPLETE: the workbook still contains Excel formula errors: "
-                    + _formula_error_summary(formula_errors)
-                    + ".\n\n" + final_text
-                )
-            elif isinstance(task.last_delivery_contract, dict) and task.last_delivery_contract.get("verified") is False:
-                final_text = (
-                    "INCOMPLETE: "
-                    + "; ".join(str(item) for item in task.last_delivery_contract.get("missing", []))
-                    + ".\n\n" + final_text
-                )
+                final_text = _with_attention_list(final_text, [
+                    "some formulas still show Excel errors: " + _formula_error_summary(formula_errors)
+                ])
+            # An unmet delivery contract is listed by the reality check below.
             task.final_response = _build_final_response_reality_check(task, final_text)
             task.chat_transcript.append({"role": "assistant", "text": task.final_response})
 
-            unresolved = [
-                step for step in task.structured_steps if _is_unresolved_workbook_action(step)
-            ]
+            unresolved = _unresolved_actions(task)
             if unresolved:
                 failed_names = []
                 for step in unresolved:
@@ -3116,6 +3436,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             _stop_for_user_answer(task, question_call)
             break
 
+        prefetched = _prefetch_parallel_calls(task, ordered_calls)
         for tool_call in ordered_calls:
             if task.is_paused:
                 task.log_step("Task paused before the next workbook action.")
@@ -3461,6 +3782,18 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                         "popups": pre_check.get("popups", []),
                     }
                     execution_layer, generated_code = "popup_gate", None
+                elif task.identical_failures.get(action_signature, 0) >= MAX_IDENTICAL_FAILURES:
+                    result = {
+                        "verified": False, "status": "repeated_failure_blocked",
+                        "error": (
+                            f"This exact call has already failed {MAX_IDENTICAL_FAILURES} times, so it was not "
+                            "run again. Change the approach: different arguments, another tool, or a "
+                            "narrower step. If the request cannot be done, say so in the final answer."
+                        ),
+                    }
+                    execution_layer, generated_code = "loop_guard", None
+                elif id(tool_call) in prefetched:
+                    result, execution_layer, generated_code = prefetched.pop(id(tool_call))
                 else:
                     with _heartbeat(task, _action_label(tool_name)):
                         result, execution_layer, generated_code = dispatch_action(
@@ -3470,6 +3803,12 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                             file_access_authorized=bool(getattr(task, "has_authenticated_user", False)),
                             cua_observed_targets=task.cua_observed_targets,
                         )
+                if (isinstance(result, dict) and result.get("verified") is False
+                        and result.get("status") != "repeated_failure_blocked"):
+                    task.identical_failures[action_signature] = task.identical_failures.get(action_signature, 0) + 1
+                    # A failed step means the request is harder than it looked:
+                    # use the full reasoning setup from here on.
+                    task.escalated = True
                 status = "success"
                 if (
                     tool_name == "cua__get_window_state"

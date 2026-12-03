@@ -70,7 +70,7 @@ class ExcelEngineTests(unittest.TestCase):
                 patch.object(excel_shared, "start_task_workbook", side_effect=unavailable):
             run_task(task)
         self.assertTrue(task.is_done)
-        self.assertIn("could not start Excel", task.final_response)
+        self.assertIn("couldn't start Excel", task.final_response)
         self.assertIn("pywin32", task.final_response)
 
 

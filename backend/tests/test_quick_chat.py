@@ -200,6 +200,7 @@ def _block(**fields):
 
 class ClaudeSearchLoopTests(unittest.TestCase):
     def setUp(self):
+        quick_chat._answer_cache.clear()
         self.client = MagicMock()
         fake_module = pytypes.ModuleType("anthropic")
         fake_module.Anthropic = MagicMock(return_value=self.client)

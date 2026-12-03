@@ -1,13 +1,13 @@
 ---
 name: find_replace
 category: data
-description: "Find and replace text across a sheet or within a specific range."
+description: "Replaces every occurrence of find_text with replace_text, inside cell_range or the whole used area of the sheet if omitted. Matches parts of cells too (e.g. 'Kigali ' inside longer text). Use for consistent spelling fixes; not for formulas."
 source: migrated from skills/excel_data.py
 ---
 
 # find_replace
 
-Find and replace text across a sheet or within a specific range.
+Replaces every occurrence of find_text with replace_text, inside cell_range or the whole used area of the sheet if omitted. Matches parts of cells too (e.g. 'Kigali ' inside longer text). Use for consistent spelling fixes; not for formulas.
 
 ## Input schema
 

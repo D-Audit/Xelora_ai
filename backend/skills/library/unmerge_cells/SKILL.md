@@ -1,13 +1,13 @@
 ---
 name: unmerge_cells
 category: structure
-description: "Undoes a previous merge on a range of cells."
+description: "Unmerges any merged cells in a range; the value stays in the top-left cell. Do this before sorting, filtering or writing into merged areas."
 source: new (gap closure)
 ---
 
 # unmerge_cells
 
-Undoes a previous merge on a range of cells.
+Unmerges any merged cells in a range; the value stays in the top-left cell. Do this before sorting, filtering or writing into merged areas.
 
 ## Input schema
 

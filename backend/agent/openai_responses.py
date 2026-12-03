@@ -22,6 +22,8 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import random
+import time
 
 import config
 
@@ -64,9 +66,23 @@ class OpenAIError(RuntimeError):
             self.status == 400 and self.param == "model"
         )
 
+    retry_after: float | None = None
+
+    @property
+    def transient(self) -> bool:
+        """Worth retrying the same request after a short wait.
+
+        An exhausted quota is not transient: waiting will not add credit.
+        """
+        if self.status == 429 and self.code in {"insufficient_quota", "budget_exceeded"}:
+            return False
+        return self.status in {408, 409, 429, 500, 502, 503, 504}
+
     @property
     def retry_next_model(self) -> bool:
         """Another model in the chain may succeed where this one did not."""
+        if self.code == "budget_exceeded":
+            return False  # a spending cap applies to every model
         return self.model_unavailable or self.status in {408, 409, 429, 500, 502, 503, 504}
 
 
@@ -282,12 +298,19 @@ def _error_from(response) -> OpenAIError:
         error = (response.json() or {}).get("error") or {}
     except ValueError:
         error = {}
+    retry_after = None
+    try:
+        retry_after = float(response.headers.get("retry-after") or "") if hasattr(response, "headers") else None
+    except (TypeError, ValueError):
+        retry_after = None
     message = str(error.get("message") or response.text[:300] or "no error message")
     code = str(error.get("code") or error.get("type") or "")
     param = str(error.get("param") or "")
     status = response.status_code
     if status == 401:
         text = "OpenAI rejected the API key (HTTP 401). Check OPENAI_API_KEY in backend/.env."
+    elif status == 429 and code == "budget_exceeded":
+        text = message
     elif status == 429 and code == "insufficient_quota":
         text = "OpenAI quota exhausted (HTTP 429 insufficient_quota): add billing credit to the OpenAI account."
     elif status == 429:
@@ -296,7 +319,9 @@ def _error_from(response) -> OpenAIError:
         text = f"OpenAI service unavailable (HTTP {status}): {message}"
     else:
         text = f"OpenAI request failed (HTTP {status}{', ' + code if code else ''}): {message}"
-    return OpenAIError(text, status=status, code=code, param=param)
+    error_obj = OpenAIError(text, status=status, code=code, param=param)
+    error_obj.retry_after = retry_after
+    return error_obj
 
 
 def _unsupported_optional_field(error: OpenAIError, payload: dict) -> str | None:
@@ -322,12 +347,29 @@ def create_response(payload: dict, *, timeout: float) -> dict:
         raise OpenAIError("OPENAI_API_KEY is not configured.", status=401)
     payload = dict(payload)
     headers = {"Authorization": f"Bearer {config.OPENAI_API_KEY}", "Content-Type": "application/json"}
-    for _ in range(len(_OPTIONAL_FIELDS) + 2):
-        response = requests.post(f"{config.OPENAI_BASE_URL}/responses", headers=headers,
-                                 json=payload, timeout=max(1.0, timeout))
+    deadline = time.monotonic() + max(1.0, timeout)
+    transient_retries = 0
+    for _ in range(len(_OPTIONAL_FIELDS) + 2 + config.OPENAI_TRANSIENT_RETRIES):
+        remaining = max(1.0, deadline - time.monotonic())
+        try:
+            response = requests.post(f"{config.OPENAI_BASE_URL}/responses", headers=headers,
+                                     json=payload, timeout=remaining)
+        except (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            # A dropped connection is usually momentary; one more try on the
+            # same model is cheaper than failing over to another.
+            if transient_retries >= config.OPENAI_TRANSIENT_RETRIES or not _wait_before_retry(
+                    transient_retries, None, deadline):
+                raise
+            transient_retries += 1
+            continue
         if response.status_code < 400:
             return response.json()
         error = _error_from(response)
+        if error.transient and transient_retries < config.OPENAI_TRANSIENT_RETRIES and _wait_before_retry(
+                transient_retries, error.retry_after, deadline):
+            transient_retries += 1
+            logger.info("OpenAI %s on %s; retrying after backoff.", error.status, payload.get("model"))
+            continue
         field = _unsupported_optional_field(error, payload)
         if field is None:
             raise error
@@ -337,6 +379,62 @@ def create_response(payload: dict, *, timeout: float) -> dict:
             # Encrypted reasoning cannot be replayed without being requested.
             payload["input"] = [item for item in payload.get("input", []) if item.get("type") != "reasoning"]
     raise error
+
+
+def _wait_before_retry(attempt: int, retry_after: float | None, deadline: float) -> bool:
+    """Sleep with exponential backoff and jitter; False if the budget cannot fit it."""
+    delay = retry_after if retry_after is not None else min(8.0, 1.0 * (2 ** attempt)) + random.uniform(0, 0.5)
+    delay = min(delay, 20.0)
+    if time.monotonic() + delay + 2.0 > deadline:
+        return False
+    time.sleep(delay)
+    return True
+
+
+# ── Usage accounting ────────────────────────────────────────────────────────
+
+def parse_usage(data: dict) -> dict:
+    usage = (data or {}).get("usage") or {}
+    if not isinstance(usage, dict) or not usage:
+        return {}
+    details = usage.get("input_tokens_details") or {}
+    return {
+        "model": data.get("model", ""),
+        "input_tokens": int(usage.get("input_tokens") or 0),
+        "cached_tokens": int(details.get("cached_tokens") or 0),
+        "output_tokens": int(usage.get("output_tokens") or 0),
+    }
+
+
+# ── Context trimming ────────────────────────────────────────────────────────
+
+def compact_old_tool_outputs(items: list[dict], *, keep_recent: int, max_chars: int) -> list[dict]:
+    """Shorten tool results older than the last ``keep_recent`` ones.
+
+    Every turn re-sends the whole conversation, so a 40-step task would pay
+    again and again for workbook dumps the model already acted on. Only old
+    outputs are shortened, and always the same way, so the earlier part of
+    the conversation stays byte-identical between turns and keeps hitting
+    OpenAI's prompt cache.
+    """
+    if keep_recent <= 0 or max_chars <= 0:
+        return items
+    output_positions = [i for i, item in enumerate(items) if item.get("type") == "function_call_output"]
+    old = set(output_positions[:-keep_recent]) if len(output_positions) > keep_recent else set()
+    if not old:
+        return items
+    compacted = []
+    for index, item in enumerate(items):
+        output = item.get("output") if index in old else None
+        if isinstance(output, str) and len(output) > max_chars:
+            item = dict(item)
+            item["output"] = (
+                output[:max_chars]
+                + f"... [older result shortened from {len(output):,} characters; call the tool again "
+                "if you need the full detail]"
+            )
+        compacted.append(item)
+    return compacted
 
 
 def base_payload(model: str, instructions: str, items: list[dict], *, max_output_tokens: int,

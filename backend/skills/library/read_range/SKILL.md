@@ -1,13 +1,13 @@
 ---
 name: read_range
 category: read
-description: "Reads values from a cell range so the agent can 'see' the data."
+description: "Returns the cell values of one range as rows (errors shown as text) so you can see real data before deciding. Use it to check headers, sample rows or results; read a bounded range (e.g. A1:H50), not whole columns. Read-only."
 source: migrated from skills/excel_read.py
 ---
 
 # read_range
 
-Reads values from a cell range so the agent can 'see' the data.
+Returns the cell values of one range as rows (errors shown as text) so you can see real data before deciding. Use it to check headers, sample rows or results; read a bounded range (e.g. A1:H50), not whole columns. Read-only.
 
 ## Input schema
 

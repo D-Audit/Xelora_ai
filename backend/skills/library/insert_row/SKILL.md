@@ -1,13 +1,13 @@
 ---
 name: insert_row
 category: structure
-description: "Inserts one or more blank rows, shifting existing rows down."
+description: "Inserts `count` blank rows above row_number, shifting existing rows down. Formulas referring to moved cells adjust automatically."
 source: migrated from skills/excel_structure.py
 ---
 
 # insert_row
 
-Inserts one or more blank rows, shifting existing rows down.
+Inserts `count` blank rows above row_number, shifting existing rows down. Formulas referring to moved cells adjust automatically.
 
 ## Input schema
 

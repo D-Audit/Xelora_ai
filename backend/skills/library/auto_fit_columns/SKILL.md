@@ -1,13 +1,13 @@
 ---
 name: auto_fit_columns
 category: format
-description: "Auto-fits column widths in a range so content isn't cut off."
+description: "Widens or narrows the columns in a range to fit their content so nothing shows as ### or is cut off. Use after writing or formatting data."
 source: migrated from skills/excel_format.py
 ---
 
 # auto_fit_columns
 
-Auto-fits column widths in a range so content isn't cut off.
+Widens or narrows the columns in a range to fit their content so nothing shows as ### or is cut off. Use after writing or formatting data.
 
 ## Input schema
 
