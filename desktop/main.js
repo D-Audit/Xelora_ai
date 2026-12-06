@@ -34,11 +34,15 @@ if (process.defaultApp) {
 }
 
 function startBrowserSignIn(provider) {
-  if (!['google', 'microsoft'].includes(provider)) throw new Error('Unknown sign-in provider.');
+  if (!['google', 'microsoft', 'email', 'signup'].includes(provider)) throw new Error('Unknown sign-in provider.');
   const secret = crypto.randomBytes(32).toString('base64url');
   pendingHandoff = { secret, createdAt: Date.now() };
   const origin = new URL(WEB_APP_URL).origin;
-  shell.openExternal(`${origin}/api/auth/${provider}/start?desktop=${encodeURIComponent(secret)}`);
+  const q = `desktop=${encodeURIComponent(secret)}`;
+  const target = provider === 'email' ? `${origin}/login?${q}`
+    : provider === 'signup' ? `${origin}/register?${q}`
+    : `${origin}/api/auth/${provider}/start?${q}`;
+  shell.openExternal(target);
   return true;
 }
 

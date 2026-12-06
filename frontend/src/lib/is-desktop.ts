@@ -63,6 +63,28 @@ declare global {
   }
 }
 
+/** The secret Xelora Desktop put on the sign-in link it opened in the browser, if any. */
+export function desktopSecretParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location.search).get('desktop');
+  return value && /^[A-Za-z0-9_-]{32,128}$/.test(value) ? value : null;
+}
+
+/** Returns the signed-in browser session to Xelora Desktop. True if it was handed back. */
+export async function handBackToDesktop(isNewUser: boolean): Promise<boolean> {
+  const secret = desktopSecretParam();
+  if (!secret) return false;
+  const res = await fetch('/api/auth/desktop/seal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret, isNewUser }),
+  });
+  if (!res.ok) return false;
+  const { code } = (await res.json()) as { code: string };
+  window.location.href = `/desktop-signin?code=${encodeURIComponent(code)}`;
+  return true;
+}
+
 export function isDesktopApp(): boolean {
   if (typeof window === 'undefined') return false;
   return Boolean(window.xeloraDesktop?.isDesktopApp || window.xelora);

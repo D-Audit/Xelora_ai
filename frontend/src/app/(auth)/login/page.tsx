@@ -10,7 +10,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { login } from '@/services/auth';
-import { isDesktopApp, webAppEnabled } from '@/lib/is-desktop';
+import { handBackToDesktop, isDesktopApp, webAppEnabled } from '@/lib/is-desktop';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +45,7 @@ export default function LoginPage() {
     try {
       const session = await login(values.email, values.password, rememberMe);
       setUser(session.user);
+      if (await handBackToDesktop(false)) return;
       const next = new URLSearchParams(window.location.search).get('next');
       const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard/agent';
       // On the website, sign-in ends with handing off to Xelora Desktop.

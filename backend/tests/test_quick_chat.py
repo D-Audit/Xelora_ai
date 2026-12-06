@@ -306,14 +306,16 @@ class ClaudeSearchLoopTests(unittest.TestCase):
         self.assertNotIn("tool_choice", request)
         self.assertIn("start_excel_task", request["system"])
 
-    def test_the_model_answers_greetings_itself(self):
-        self.client.messages.create.return_value = _block(stop_reason="end_turn", content=[
-            _block(type="text", text="Hi! What are we working on today?")])
-        with patch.object(config, "QUICK_CHAT_WEB_SEARCH", False):
-            answer = quick_chat.quick_answer("hello", route=True)
-        self.assertEqual(("chat", "Hi! What are we working on today?"), (answer["route"], answer["reply"]))
-        tools = self.client.messages.create.call_args.kwargs["tools"]
-        self.assertEqual(["start_excel_task"], [tool["name"] for tool in tools])
+    def test_greetings_get_an_instant_reply_without_a_model_call(self):
+        answer = quick_chat.quick_answer("hello", route=True)
+        self.assertEqual("chat", answer["route"])
+        self.assertTrue(answer["reply"])
+        self.client.messages.create.assert_not_called()
+
+    def test_gpt_goes_before_gemini_even_when_gemini_is_configured_first(self):
+        with patch.multiple(config, AI_PROVIDER="gemini", GEMINI_API_KEY="g", OPENAI_API_KEY="o",
+                            AI_PROVIDER_FALLBACK_CHAIN=["openai", "claude"], ANTHROPIC_API_KEY="c"):
+            self.assertEqual(["openai", "claude", "gemini"], quick_chat._providers())
 
     def test_excel_conversations_tell_the_model_follow_ups_continue_the_task(self):
         self.client.messages.create.return_value = _block(stop_reason="end_turn", content=[_block(type="text", text="Ok.")])

@@ -9,6 +9,7 @@ existing X-API-Key scheme in security.py (which keeps protecting the
 agent endpoints in main.py exactly as before - this does not replace
 it, it adds a second, per-user layer for /auth and /billing).
 """
+import logging
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
@@ -152,6 +153,17 @@ def register(req: RegisterRequest, background_tasks: BackgroundTasks, db: Sessio
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    try:
+        return _create_account(req, background_tasks, db)
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        logging.getLogger("xelora.auth").exception("Account creation failed for %s", req.email)
+        raise HTTPException(status_code=500, detail="We could not create your account right now. Please try again in a minute.")
+
+
+def _create_account(req, background_tasks, db):
     user = User(name=req.name, email=req.email)
     db.add(user)
     db.flush()  # assigns user.id without committing yet
@@ -178,12 +190,17 @@ def register(req: RegisterRequest, background_tasks: BackgroundTasks, db: Sessio
     db.refresh(user)
     db.refresh(auth_user)
 
-    from notify import notify
-    notify(
-        db, user.id, "account", "Welcome to Xelora",
-        f"Your {TRIAL_DAYS}-day free trial has started. Open Chat to run your first task.",
-        priority="low",
-    )
+    # The welcome notification is a nicety; it must never block sign-up.
+    try:
+        from notify import notify
+        notify(
+            db, user.id, "account", "Welcome to Xelora",
+            f"Your {TRIAL_DAYS}-day free trial has started. Open Chat to run your first task.",
+            priority="low",
+        )
+    except Exception:
+        db.rollback()
+        logging.getLogger("xelora.auth").exception("Welcome notification failed for user %s", user.id)
     background_tasks.add_task(_send_verification_email, user.email, user.name, user.id)
 
     token, expires_at = create_token(user.id)

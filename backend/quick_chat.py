@@ -100,6 +100,23 @@ _SOCIAL_ONLY = re.compile(
 )
 
 
+_INSTANT_REPLIES = (
+    (re.compile(r"^(?:thanks|thank you|thx)\b"), "You're welcome! Anything else you'd like to do with your spreadsheets?"),
+    (re.compile(r"^(?:bye|goodbye)\b"), "Goodbye! I'll be here when you need help with Excel."),
+    (re.compile(r"^(?:how are you|what'?s up)\b"), "Doing well, thanks! What are we working on in Excel today?"),
+    (re.compile(r"^(?:hi|hello|hey|yo|good\s+(?:morning|afternoon|evening))\b"),
+     "Hi! What would you like to do in Excel today?"),
+)
+
+
+def _instant_reply(instruction: str) -> str | None:
+    """A fixed reply to a bare greeting or thanks, so it never waits on a model."""
+    text = " ".join((instruction or "").lower().split())
+    if not text or not _SOCIAL_ONLY.fullmatch(text):
+        return None
+    return next((reply for pattern, reply in _INSTANT_REPLIES if pattern.match(text)), None)
+
+
 def classify_message(
     instruction: str,
     *,
@@ -642,6 +659,10 @@ def _providers() -> list[str]:
     chain = [config.AI_PROVIDER, *config.AI_PROVIDER_FALLBACK_CHAIN]
     usable = [name for name in dict.fromkeys(chain)
               if name in _PROVIDER_REPLIES and getattr(config, _PROVIDER_KEYS[name], "")]
+    if config.OPENAI_API_KEY and "gemini" in usable and config.AI_PROVIDER != "gemini_only":
+        # GPT is the primary model; a stale AI_PROVIDER=gemini must not make every
+        # chat wait on Gemini's failures first. Gemini stays only as a last resort.
+        usable = ["openai"] + [name for name in usable if name not in {"openai", "gemini"}] + ["gemini"]
     return usable or [config.AI_PROVIDER if config.AI_PROVIDER in _PROVIDER_REPLIES else "gemini"]
 
 
@@ -718,6 +739,9 @@ def _quick_answer_uncached(instruction: str, history: list[dict] | None = None, 
     The whole answer, across every provider tried, fits in
     QUICK_CHAT_DEADLINE_SECONDS; if nothing answers, "failed" is True.
     """
+    instant = _instant_reply(instruction)
+    if instant:  # "hello" needs no model, no memory lookup and no network
+        return {"route": "chat", "reply": instant, "sources": []}
     if route:
         excel_context = excel_context or has_agent_work(history)
         fixed = pre_route(instruction, has_workbook_context=excel_context)

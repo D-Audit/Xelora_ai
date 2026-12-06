@@ -31,14 +31,14 @@ def _local_agent_setting(name: str, default: str) -> str:
 # Every provider the agent loop, quick chat and the desktop relay can drive.
 SUPPORTED_PROVIDERS = ("openai", "gemini", "claude", "openrouter")
 
-AI_PROVIDER = _local_agent_setting("AI_PROVIDER", "gemini").strip().lower()
+AI_PROVIDER = _local_agent_setting("AI_PROVIDER", "openai").strip().lower()
 # A configured secondary provider keeps an in-progress workbook task alive
 # when the primary provider is rate-limited or its DNS/network route fails.
 # It is used only after a verified availability failure; it is not a normal
 # load-balancer and will never send concurrent Excel actions.
 AI_PROVIDER_FALLBACK_CHAIN = [
     provider.strip().lower()
-    for provider in _local_agent_setting("AI_PROVIDER_FALLBACK_CHAIN", "openai,openrouter,claude,gemini").split(",")
+    for provider in _local_agent_setting("AI_PROVIDER_FALLBACK_CHAIN", "openrouter,claude,gemini").split(",")
     if provider.strip() and provider.strip().lower() != AI_PROVIDER
 ]
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")

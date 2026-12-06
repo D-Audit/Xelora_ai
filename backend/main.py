@@ -116,7 +116,9 @@ def on_startup():
 
 @app.exception_handler(Exception)
 async def catch_all_handler(request: Request, exc: Exception):
+    import traceback
     print(f"UNHANDLED ERROR on {request.url.path}: {exc}")
+    traceback.print_exception(exc)
     return JSONResponse(status_code=500, content={"error": "Something went wrong. Check the server logs."})
 
 
