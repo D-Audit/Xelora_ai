@@ -34,8 +34,7 @@ no objects overlap. Use `mode: "audit"` when positions must not be changed.
     },
     "start_cell": {
       "type": "string",
-      "default": "B2",
-      "description": "Cell at the top-left of the reflow grid."
+      "description": "Top-left cell of the grid. Omit to place objects beside the cell content so tables are never covered."
     },
     "columns": {
       "type": "integer",

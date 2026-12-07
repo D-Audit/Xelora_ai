@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from skills.library.arrange_dashboard_layout import impl
+from skills.library.polish_layout import impl as polish
 
 
 def _box(name, left, top, width, height):
@@ -101,7 +102,7 @@ class DashboardLayoutTests(unittest.TestCase):
         workbook = _FakeWorkbook(_FakeSheet(shapes))
 
         with patch.object(impl, "get_active_workbook", return_value=workbook):
-            result = impl.run("Dashboard", columns=2, horizontal_gap=18, vertical_gap=12)
+            result = impl.run("Dashboard", start_cell="B2", columns=2, horizontal_gap=18, vertical_gap=12)
 
         self.assertTrue(result["verified"])
         self.assertTrue(workbook.saved)
@@ -113,6 +114,15 @@ class DashboardLayoutTests(unittest.TestCase):
         self.assertEqual(24, shapes[1].Top)
         self.assertEqual(12, shapes[2].Left)
         self.assertEqual(136, shapes[2].Top)
+
+    def test_reflow_without_a_start_cell_places_charts_beside_the_cells(self):
+        shapes = [_FakeShape("Chart 1", 0, 0, 200, 100)]
+        workbook = _FakeWorkbook(_FakeSheet(shapes))
+
+        with patch.object(impl, "get_active_workbook", return_value=workbook),                 patch.object(impl, "cell_boxes", return_value=[(0, 15, 300, 200)]):
+            impl.run("Dashboard")
+
+        self.assertEqual((318, 15), (shapes[0].Left, shapes[0].Top))
 
     def test_audit_does_not_change_positions_and_fails_on_overlap(self):
         shapes = [
@@ -129,6 +139,20 @@ class DashboardLayoutTests(unittest.TestCase):
         self.assertFalse(workbook.saved)
         self.assertEqual(0, shapes[0].Left)
         self.assertEqual(30, shapes[1].Left)
+
+
+class PolishLayoutTests(unittest.TestCase):
+    def test_dollar_formats_are_pinned_to_us_dollars_once(self):
+        pinned = polish.us_dollar_format('$#,##0,"k"')
+        self.assertEqual('[$$-409]#,##0,"k"', pinned)
+        self.assertEqual(pinned, polish.us_dollar_format(pinned))
+        self.assertEqual("[$$-en-US]#,##0", polish.us_dollar_format("[$$-en-US]#,##0"))
+
+    def test_a_colliding_chart_moves_clear_of_cells_and_a_clear_one_stays(self):
+        cells = [(0, 0, 300, 200)]
+        self.assertEqual((400, 0), polish.free_position((100, 80), (400, 0), cells))
+        left, top = polish.free_position((100, 80), (50, 50), cells)
+        self.assertEqual((318, 50), (left, top))
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from skills.excel_shared import get_active_workbook
+from skills.library.polish_layout.impl import cell_boxes
 
 
 _EPSILON = 0.01
@@ -141,7 +142,7 @@ def _normalise_settings(columns: int, horizontal_gap: float, vertical_gap: float
 def run(
     sheet_name: str,
     mode: str = "reflow",
-    start_cell: str = "B2",
+    start_cell: str = None,
     columns: int = 2,
     horizontal_gap: float = 18,
     vertical_gap: float = 18,
@@ -197,10 +198,17 @@ def run(
         })
         return result
 
-    anchor = sheet.range(start_cell)
     ordered = sorted(before, key=lambda item: (item["top"], item["left"], item["name"]))
+    if start_cell:
+        anchor = sheet.range(start_cell)
+        start_left, start_top = _number(anchor.left), _number(anchor.top)
+    else:
+        # Beside the cell content, so the grid never covers tables.
+        cells = cell_boxes(sheet)
+        start_left = max((box[2] for box in cells), default=0.0) + horizontal_gap
+        start_top = min((box[1] for box in cells), default=0.0)
     targets = build_grid_positions(
-        ordered, _number(anchor.left), _number(anchor.top), columns, horizontal_gap, vertical_gap
+        ordered, start_left, start_top, columns, horizontal_gap, vertical_gap
     )
 
     move_errors = []

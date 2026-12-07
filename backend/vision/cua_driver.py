@@ -83,6 +83,9 @@ def _command() -> tuple[str, list[str]]:
     command = (config.CUA_DRIVER_COMMAND or os.getenv("CUA_DRIVER_COMMAND", "cua-driver")).strip()
     raw_args = config.CUA_DRIVER_ARGS or os.getenv("CUA_DRIVER_ARGS", "mcp")
     args = shlex.split(raw_args, posix=sys.platform != "win32")
+    # Non-POSIX splitting keeps backslashes, but also the quotes around a path
+    # with spaces; the driver would receive them as part of the file name.
+    args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] and a[0] in "\"'" else a for a in args]
     if not command:
         raise RuntimeError("CUA_DRIVER_COMMAND is empty.")
     resolved = shutil.which(command)

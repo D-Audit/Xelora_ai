@@ -1883,6 +1883,46 @@ PARALLEL_SAFE_TOOLS = frozenset({
 MAX_IDENTICAL_FAILURES = 2
 
 
+def _polish_workbook_layout(task) -> list[str]:
+    """Tidy ########, clipped labels and overlapping charts before finishing.
+
+    A controller step, so a clean sheet never depends on the model
+    remembering to ask. In a user's existing workbook only the sheets this
+    task worked on are touched. Returns what could not be repaired.
+    """
+    if config.VISUAL_ONLY_MODE or not has_skill("polish_layout"):
+        return []
+    tool_input = {}
+    if not task.owns_new_workbook:
+        sheets = sorted({
+            str(step["input"]["sheet_name"])
+            for step in task.structured_steps
+            if step.get("type") == "action" and step.get("status") == "success"
+            and step.get("tool_name") not in _OBSERVATION_TOOL_NAMES
+            and isinstance(step.get("input"), dict) and step["input"].get("sheet_name")
+        })
+        if not sheets:
+            return []
+        tool_input = {"sheet_names": sheets}
+    try:
+        result, _layer, _code = dispatch_action(
+            "polish_layout", tool_input,
+            workbook_name=task.workbook_name,
+            excel_app_pid=task.excel_app_pid,
+            recover_excel_on_timeout=False,
+        )
+    except Exception as exc:
+        result = {"verified": False, "error": str(exc)}
+    task.structured_steps.append({
+        "type": "layout_polish", "result": result,
+        "status": "success" if result.get("verified") is True else "failed",
+    })
+    if result.get("verified") is True:
+        task.log_step("Tidied column widths and chart positions.")
+        return []
+    return list(result.get("problems") or ["the layout check didn't complete"])
+
+
 def _prefetch_parallel_calls(task, calls) -> dict:
     """Run independent read-only calls concurrently; results keyed by id(call)."""
     batch = [call for call in calls if _tool_call_name(call) in PARALLEL_SAFE_TOOLS]
@@ -3163,6 +3203,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 task.chat_transcript.append({"role": "assistant", "text": task.final_response})
                 task.structured_steps.append({"type": "question", "text": task.final_response})
                 break
+            layout_problems = _polish_workbook_layout(task) if changed_workbook else []
             action_steps = [
                 step for step in task.structured_steps if step.get("type") == "action"
             ]
@@ -3393,6 +3434,8 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 final_text = _with_attention_list(final_text, [
                     "some formulas still show Excel errors: " + _formula_error_summary(formula_errors)
                 ])
+            if layout_problems:
+                final_text = _with_attention_list(final_text, layout_problems)
             # An unmet delivery contract is listed by the reality check below.
             task.final_response = _build_final_response_reality_check(task, final_text)
             task.chat_transcript.append({"role": "assistant", "text": task.final_response})

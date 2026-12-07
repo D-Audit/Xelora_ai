@@ -110,6 +110,7 @@ _TIMELINE_LABELS = {
     "save_workbook": "Saved the workbook",
     "run_excel_code": "Ran a custom workbook step",
     "arrange_dashboard_layout": "Arranged the dashboard layout",
+    "polish_layout": "Tidied the layout",
 }
 # Internal bookkeeping a user would not recognise as a step.
 _QUIET_TOOLS = {"get_execution_capabilities", "search_cached_elements", "ask_user", "screenshot_active_window"}
