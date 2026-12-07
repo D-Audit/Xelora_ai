@@ -47,8 +47,8 @@ declare global {
       setFloatingSize?: (size: FloatingSize) => Promise<boolean>;
       getFloatingState?: () => Promise<FloatingState>;
       onFloatingStateChange?: (callback: (state: FloatingState) => void) => () => void;
-      /** Opens Google/Microsoft sign-in in the system browser (desktop/main.js). */
-      signInWithBrowser?: (provider: 'google' | 'microsoft') => Promise<boolean>;
+      /** Opens sign-in or sign-up in the system browser (desktop/main.js). */
+      signInWithBrowser?: (provider: 'google' | 'microsoft' | 'email' | 'signup') => Promise<boolean>;
       /** Matches the window's title bar to the app theme (desktop/main.js). */
       setTheme?: (theme: 'light' | 'dark') => Promise<void>;
       /** Local agent that runs this user's tasks in Excel (desktop/agent.js). */
