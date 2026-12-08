@@ -3672,7 +3672,12 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 active_recovery.get("phase") in {"inspecting_failure", "retry_pending"}
                 and tool_name not in _OBSERVATION_TOOL_NAMES
             ):
-                task.recovery_guard_block_count += 1
+                # Calls the model made in the same turn as the failure were
+                # requested before it could see the failure. Block them, but
+                # do not count them as the model skipping the inspection;
+                # only a later turn that still ignores it counts.
+                if getattr(task, "recovery_set_at_step", None) != model_turns:
+                    task.recovery_guard_block_count += 1
                 result = {
                     "verified": False,
                     "status": "recovery_inspection_required",
@@ -3990,12 +3995,17 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 )
                 _add_research_hint(task, tool_name, result)
                 task.log_step(f"⚠️ Not verified: {tool_name} -> {result.get('verification_note', result.get('error', 'no details'))}")
-                task.set_recovery_state(
-                    "inspecting_failure",
-                    "Recovering safely: Excel changes are paused while Xelora checks the failed action and selects a verified next step.",
-                    tool_name=tool_name,
-                    safe_to_continue=False,
-                )
+                if _is_workbook_tool(tool_name):
+                    # Only a failed workbook action leaves Excel in an unknown state.
+                    task.set_recovery_state(
+                        "inspecting_failure",
+                        "Recovering safely: Excel changes are paused while Xelora checks the failed action and selects a verified next step.",
+                        tool_name=tool_name,
+                        safe_to_continue=False,
+                    )
+                    # The model asked for the rest of this turn's calls before it
+                    # could see this failure; remember the turn (see the guard).
+                    task.recovery_set_at_step = model_turns
                 workbook_lost = _is_lost_task_workbook(result)
                 if workbook_lost:
                     reopened = _recover_closed_owned_workbook(task)
