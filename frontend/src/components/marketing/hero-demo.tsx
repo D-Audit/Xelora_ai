@@ -370,10 +370,6 @@ export function HeroDemo() {
 
   return (
     <div ref={ref} className="relative isolate mt-16">
-      <div
-        className="pointer-events-none absolute -inset-x-10 -top-16 bottom-1/3 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(14,122,90,0.16),transparent_65%)] blur-2xl"
-        aria-hidden="true"
-      />
       <figure
         className="mx-auto w-full max-w-5xl rounded-[1.75rem] bg-xelora-surface-2 p-2 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.35)] ring-1 ring-xelora-border sm:p-2.5"
         aria-label="Xelora Desktop turning a plain-language request into a verified pivot table and chart in Excel"

@@ -3,14 +3,13 @@
 import { forwardRef, useEffect, useState } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Input, type InputProps } from '@/components/ui/input';
-import { usePathname } from 'next/navigation';
-import { desktopSecretParam, isDesktopApp, useIsDesktop } from '@/lib/is-desktop';
+import { desktopSecretParam, isDesktopApp } from '@/lib/is-desktop';
 import { cn } from '@/lib/utils';
 
 export function AuthHeader({ title, subtitle }: { title: string; subtitle?: React.ReactNode }) {
   return (
     <div className="mb-8 text-center">
-      <h1 className="text-2xl font-semibold tracking-tight text-xelora-text">{title}</h1>
+      <h1 className="text-2xl font-semibold text-xelora-text">{title}</h1>
       {subtitle && <p className="mt-2 text-sm text-xelora-text-secondary">{subtitle}</p>}
     </div>
   );
@@ -105,18 +104,8 @@ export function OAuthButtons() {
     window.location.href = `/api/auth/${provider}/start${desktop ? `?desktop=${encodeURIComponent(desktop)}` : ''}`;
   };
 
-  const inDesktop = useIsDesktop();
-  const signingUp = usePathname() === '/register';
-  const startEmail = async () => {
-    setPending('email');
-    try {
-      await window.xeloraDesktop?.signInWithBrowser?.(signingUp ? 'signup' : 'email');
-    } finally {
-      setPending(null);
-    }
-  };
-
-  const providers = !hasOAuthProviders() ? null : (
+  if (!hasOAuthProviders()) return null;
+  return (
     <div className="flex flex-col gap-2.5">
       {showGoogle && (
         <button
@@ -140,32 +129,9 @@ export function OAuthButtons() {
           Continue with Microsoft
         </button>
       )}
-      {pending && pending !== 'email' && isDesktopApp() && (
+      {pending && isDesktopApp() && (
         <p className="text-center text-xs text-xelora-text-muted">Finish signing in in your browser. Xelora will open when you are done.</p>
       )}
     </div>
   );
-
-  // Inside the desktop app, email sign-in and sign-up happen in the browser, like other desktop apps.
-  if (inDesktop && window.xeloraDesktop?.signInWithBrowser) {
-    return (
-      <div className="flex flex-col gap-2.5">
-        <button
-          type="button"
-          onClick={() => void startEmail()}
-          disabled={pending !== null}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-xelora-green text-sm font-medium text-white shadow-sm transition-colors hover:opacity-90 disabled:opacity-60"
-        >
-          {pending === 'email' && <Loader2 className="h-4 w-4 animate-spin" />}
-          {signingUp ? 'Create account in your browser' : 'Sign in with your browser'}
-        </button>
-        {pending === 'email' && (
-          <p className="text-center text-xs text-xelora-text-muted">Finish in your browser. Xelora will open when you are done.</p>
-        )}
-        {hasOAuthProviders() && <Divider label="or" />}
-        {providers}
-      </div>
-    );
-  }
-  return providers;
 }

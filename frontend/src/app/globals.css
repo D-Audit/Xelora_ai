@@ -11,6 +11,7 @@
   --color-xelora-green: #0E7A5A;
   --color-xelora-bright-green: #22C55E;
   --color-xelora-bg-main: #FAFAFA;
+  --color-xelora-sidebar: #F7F7F8;
   --color-xelora-surface: #FFFFFF;
   --color-xelora-surface-2: #F4F4F5;
   --color-xelora-nav: #111827;
@@ -30,7 +31,7 @@
   --color-xelora-error: #B91C1C;
   --color-xelora-error-bg: #FEF2F2;
 
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
@@ -44,6 +45,7 @@
   --color-xelora-green: #34D399;
   --color-xelora-bright-green: #4ADE80;
   --color-xelora-bg-main: #0F0F10;
+  --color-xelora-sidebar: #151517;
   --color-xelora-surface: #18181B;
   --color-xelora-surface-2: #222225;
   --color-xelora-nav: #0B0B0C;
@@ -67,7 +69,7 @@
 }
 
 html {
-  font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-app), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -77,6 +79,10 @@ body {
   color: var(--foreground);
   font-size: 14px;
   line-height: 1.5;
+}
+
+.desktop-app .web-only {
+  display: none;
 }
 
 a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary {
@@ -132,6 +138,17 @@ a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), sum
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #A1A1AA;
+}
+
+/* Work in progress in the chat: a soft light passes over the words, no spinner. */
+@keyframes xl-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.xl-shimmer {
+  color: transparent;
+  background-image: linear-gradient(90deg, var(--color-xelora-text-muted) 35%, var(--color-xelora-text) 50%, var(--color-xelora-text-muted) 65%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: xl-shimmer 1.8s linear infinite;
 }
 
 /* Landing page product walkthrough (components/marketing/hero-demo.tsx). */

@@ -9,7 +9,9 @@ import Link from 'next/link';
 import { Check, Loader2 } from 'lucide-react';
 
 import { register as registerUser } from '@/services/auth';
-import { handBackToDesktop, isDesktopApp, webAppEnabled } from '@/lib/is-desktop';
+import { handBackToDesktop, isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
+import { DesktopAuth } from '@/components/auth/desktop-auth';
+import { ContinueToDesktop } from '@/components/auth/continue-to-desktop';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +30,8 @@ type Values = z.infer<typeof schema>;
 export default function RegisterPage() {
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
+  const inDesktop = useIsDesktop();
+  const [formFallback, setFormFallback] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<Values>({ resolver: zodResolver(schema) });
   const password = watch('password') ?? '';
@@ -44,9 +48,14 @@ export default function RegisterPage() {
     }
   };
 
+  if (inDesktop && window.xeloraDesktop?.signInWithBrowser && !formFallback) {
+    return <DesktopAuth onUseForm={() => setFormFallback(true)} />;
+  }
+
   return (
     <>
       <AuthHeader title="Create your account" subtitle={`Start your ${site.trialDays}-day free trial. No credit card required.`} />
+      <ContinueToDesktop />
       <OAuthButtons />
       {hasOAuthProviders() && <Divider label="or sign up with email" />}
 

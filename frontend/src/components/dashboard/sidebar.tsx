@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  Activity, Bell, ChevronsUpDown, CircleHelp, CreditCard, Download, Files, History, LayoutTemplate, Loader2, LogOut,
+  Activity, Bell, ChevronsUpDown, CircleHelp, CreditCard, Download, Files, History, LayoutTemplate, LogOut,
   MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen,
   Trash2, Users, Workflow, X,
 } from 'lucide-react';
@@ -16,6 +16,7 @@ import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { useIsDesktop } from '@/lib/is-desktop';
 import { deleteChat, listChats } from '@/services/agent';
 import type { ChatSummary } from '@/services/agent';
+import { getNotifications } from '@/services/workspace';
 import { getSubscription, type UsageSummary } from '@/services/billing';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -52,7 +53,7 @@ function groupChats(chats: ChatSummary[]) {
 /** A small marker for what needs the user: running, waiting for a reply, needs a look, or unread. */
 function ChatMarker({ chat, active }: { chat: ChatSummary; active: boolean }) {
   if (chat.status === 'running') {
-    return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-xelora-text-muted" aria-label="Working" />;
+    return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-xelora-text-muted" title="Working" aria-label="Working" />;
   }
   if (chat.status === 'awaiting_approval') {
     return <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-xelora-info" title="Waiting for your reply" aria-label="Waiting for your reply" />;
@@ -75,6 +76,13 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const desktop = useIsDesktop();
   const [query, setQuery] = useState('');
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    getNotifications()
+      .then((items) => setUnread(items.filter((item) => !item.isRead).length))
+      .catch(() => setUnread(0));
+  }, [pathname]);
 
   useEffect(() => {
     if (collapsed) return;
@@ -115,7 +123,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <aside
       className={cn(
-        'flex h-full flex-col border-r border-xelora-border bg-xelora-bg-main text-xelora-text transition-[width] duration-200',
+        'flex h-full flex-col border-r border-xelora-border bg-xelora-sidebar text-xelora-text transition-[width] duration-200',
         collapsed ? 'w-[60px]' : 'w-[264px]'
       )}
       aria-label="Main navigation"
@@ -145,8 +153,8 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
           onClick={close}
           title="New chat"
           className={cn(
-            'flex h-9 items-center gap-2.5 rounded-lg bg-xelora-text text-sm font-medium text-xelora-surface transition-opacity hover:opacity-90',
-            collapsed ? 'justify-center' : 'px-3'
+            'flex h-8 items-center gap-2.5 rounded-lg text-sm text-xelora-text transition-colors hover:bg-xelora-surface-2',
+            collapsed ? 'justify-center' : 'px-2.5'
           )}
         >
           <SquarePen className="h-4 w-4 shrink-0" />
@@ -154,8 +162,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
         </Link>
       </div>
 
-      <nav className="mt-4 px-2.5" aria-label="Sections">
-        {!collapsed && <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-xelora-text-muted">Workspace</p>}
+      <nav className="mt-px px-2.5" aria-label="Sections">
         <ul className="space-y-px">
           {navItems.map(({ href, label, icon: Icon }) => {
             const active = isActive(href);
@@ -167,14 +174,12 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
                   title={collapsed ? label : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'relative flex h-8 items-center gap-2.5 rounded-md text-[13px] transition-colors',
-                    collapsed ? 'justify-center' : 'px-3',
-                    active
-                      ? 'bg-xelora-surface-2 font-medium text-xelora-text before:absolute before:left-0 before:top-1.5 before:h-5 before:w-[3px] before:rounded-full before:bg-xelora-green'
-                      : 'text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text'
+                    'flex h-8 items-center gap-2.5 rounded-lg text-sm text-xelora-text transition-colors hover:bg-xelora-surface-2',
+                    collapsed ? 'justify-center' : 'px-2.5',
+                    active && 'bg-xelora-surface-2'
                   )}
                 >
-                  <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-xelora-text' : 'text-xelora-text-muted')} strokeWidth={1.75} />
+                  <Icon className="h-4 w-4 shrink-0 text-xelora-text-secondary" strokeWidth={1.75} />
                   {!collapsed && label}
                 </Link>
               </li>
@@ -186,9 +191,6 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
       <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-2.5">
         {!collapsed && (
           <section aria-label="Recent conversations">
-            <div className="flex items-center justify-between px-3 pb-1">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-xelora-text-muted">Conversations</p>
-            </div>
             {chats !== null && chats.length > 6 && (
               <div className="relative mb-2 px-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-xelora-text-muted" />
@@ -222,7 +224,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
               }
               return groupChats(visible).map((group) => (
                 <div key={group.label} className="pb-2">
-                  <p className="px-3 pb-0.5 pt-1.5 text-[11px] text-xelora-text-muted">{group.label}</p>
+                  <p className="px-2.5 pb-1 pt-2 text-xs text-xelora-text-muted">{group.label}</p>
                   <ul className="space-y-px">
                     {group.chats.map((chat) => {
                       const active = activeChat === String(chat.id);
@@ -234,8 +236,8 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
                             title={chat.title}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                              'flex h-8 items-center gap-2 rounded-md px-3 pr-8 text-[13px] transition-colors',
-                              active ? 'bg-xelora-surface-2 font-medium text-xelora-text' : 'text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text'
+                              'flex h-8 items-center gap-2 rounded-lg px-2.5 pr-8 text-sm text-xelora-text transition-colors hover:bg-xelora-surface-2',
+                              active && 'bg-xelora-surface-2'
                             )}
                           >
                             <span className="min-w-0 flex-1 truncate">{chat.title}</span>
@@ -267,21 +269,21 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
         )}
       </div>
 
-      {!collapsed && usage && usageLimit !== null && (
-        <div className="mx-2.5 mb-2 rounded-lg border border-xelora-border bg-xelora-surface px-3 py-2.5">
+      {!collapsed && usage && usageLimit !== null && (usagePct >= 75 || plan === 'trial') && (
+        <div className="px-5 pb-3">
           <Link href="/dashboard/usage" onClick={close} className="block">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-xelora-text">AI actions</span>
+              <span className="text-xelora-text-secondary">AI actions</span>
               <span className="tabular-nums text-xelora-text-muted">
                 {usage.aiActionsUsed.toLocaleString()} of {usageLimit.toLocaleString()}
               </span>
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full bg-xelora-surface-2" role="progressbar" aria-valuenow={usagePct} aria-valuemin={0} aria-valuemax={100}>
-              <div className={cn('h-full rounded-full', usagePct >= 90 ? 'bg-xelora-error' : usagePct >= 75 ? 'bg-xelora-warning' : 'bg-xelora-green')} style={{ width: `${usagePct}%` }} />
+              <div className={cn('h-full rounded-full', usagePct >= 90 ? 'bg-xelora-error' : usagePct >= 75 ? 'bg-xelora-warning' : 'bg-xelora-text-muted')} style={{ width: `${usagePct}%` }} />
             </div>
           </Link>
           {plan === 'trial' && (
-            <Link href="/dashboard/billing/plans" onClick={close} className="mt-2 inline-block text-xs font-medium text-xelora-green hover:underline">
+            <Link href="/dashboard/billing/plans" onClick={close} className="mt-2 inline-block text-xs text-xelora-text-secondary underline hover:text-xelora-text">
               Upgrade plan
             </Link>
           )}
@@ -304,6 +306,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
                     <span className="block truncate text-sm font-medium text-xelora-text">{user?.name ?? 'Account'}</span>
                     <span className="block truncate text-xs text-xelora-text-muted">{PLAN_LABEL[plan] ?? plan}</span>
                   </span>
+                  {unread > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-xelora-green" aria-label={`${unread} unread notifications`} />}
                   <ChevronsUpDown className="h-4 w-4 shrink-0 text-xelora-text-muted" />
                 </>
               )}
@@ -318,7 +321,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
             <DropdownMenuItem asChild><Link href="/dashboard/settings" onClick={close}><Settings className="h-4 w-4" /> Settings</Link></DropdownMenuItem>
             <DropdownMenuItem asChild><Link href="/dashboard/billing" onClick={close}><CreditCard className="h-4 w-4" /> Plan and billing</Link></DropdownMenuItem>
             <DropdownMenuItem asChild><Link href="/dashboard/usage" onClick={close}><Activity className="h-4 w-4" /> Usage</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link href="/dashboard/notifications" onClick={close}><Bell className="h-4 w-4" /> Notifications</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link href="/dashboard/notifications" onClick={close}><Bell className="h-4 w-4" /> Notifications{unread > 0 && <span className="ml-auto text-xs tabular-nums text-xelora-text-muted">{unread}</span>}</Link></DropdownMenuItem>
             <DropdownMenuItem asChild><Link href="/dashboard/team" onClick={close}><Users className="h-4 w-4" /> Team</Link></DropdownMenuItem>
             <DropdownMenuItem asChild><Link href="/dashboard/devices" onClick={close}><MonitorSmartphone className="h-4 w-4" /> Devices</Link></DropdownMenuItem>
             {!desktop && (

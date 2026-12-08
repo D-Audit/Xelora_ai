@@ -2121,8 +2121,7 @@ def _with_attention_list(summary: str, items: list[str]) -> str:
     return (
         "INCOMPLETE: " + lead
         + marker + bullets
-        + "\n\nI couldn't confirm these in the workbook, so please check them before relying on "
-        "them. Say *continue* and I'll finish them."
+        + "\n\nPlease check these before relying on them, or reply *continue* and I'll finish them."
     )
 
 
@@ -3421,7 +3420,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 }
 
             task.is_done = True
-            final_text = text_blocks[-1] if text_blocks else "Task complete."
+            final_text = text_blocks[-1] if text_blocks else "The changes are in your workbook."
             if requires_final_verification and has_attempted_action and not has_final_inspection:
                 final_text = _with_attention_list(final_text, [
                     "the final check of the workbook didn't complete, so I couldn't confirm the result"

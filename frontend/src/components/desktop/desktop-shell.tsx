@@ -24,9 +24,17 @@ export function DesktopShell() {
     }
   }, [desktop, resolvedTheme]);
 
+  // Lets styles hide website chrome (.web-only) inside the app.
+  useEffect(() => {
+    document.documentElement.classList.toggle('desktop-app', desktop);
+  }, [desktop]);
+
   useEffect(() => {
     if (desktop && WEBSITE_ONLY.has(pathname)) router.replace('/dashboard/agent');
   }, [desktop, pathname, router]);
 
-  return null;
+  // The window has no native title bar; outside the workspace, this strip is its drag handle.
+  return desktop && !pathname.startsWith('/dashboard')
+    ? <div aria-hidden="true" className="fixed inset-x-0 top-0 z-50 h-9 [-webkit-app-region:drag]" />
+    : null;
 }

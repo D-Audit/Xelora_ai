@@ -90,16 +90,11 @@ export function DesktopTitleBar() {
               floating.enabled ? 'w-7 justify-center' : 'px-2.5',
               floating.enabled
                 ? 'text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text'
-                : 'border border-xelora-border bg-xelora-surface text-xelora-text hover:border-xelora-border-strong hover:bg-xelora-surface-2',
+                : 'text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text',
             )}
           >
-            {floating.enabled ? <Maximize2 className="h-3.5 w-3.5" /> : <PictureInPicture2 className="h-3.5 w-3.5 text-xelora-green" />}
+            {floating.enabled ? <Maximize2 className="h-3.5 w-3.5" /> : <PictureInPicture2 className="h-3.5 w-3.5" />}
             {floating.enabled ? <span className="sr-only">Full window</span> : 'Float over Excel'}
-            {!floating.enabled && (
-              <kbd className="ml-1 hidden rounded border border-xelora-border px-1 font-sans text-[10px] font-medium text-xelora-text-muted xl:inline">
-                {shortcut}
-              </kbd>
-            )}
           </button>
         </div>
       )}

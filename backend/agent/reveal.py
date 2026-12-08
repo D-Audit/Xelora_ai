@@ -108,7 +108,7 @@ _TIMELINE_LABELS = {
     "auto_fit_columns": "Sized the columns",
     "freeze_panes": "Froze the header row",
     "save_workbook": "Saved the workbook",
-    "run_excel_code": "Ran a custom workbook step",
+    "run_excel_code": "Updated the workbook",
     "arrange_dashboard_layout": "Arranged the dashboard layout",
     "polish_layout": "Tidied the layout",
 }

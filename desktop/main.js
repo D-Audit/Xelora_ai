@@ -35,7 +35,9 @@ if (process.defaultApp) {
 
 function startBrowserSignIn(provider) {
   if (!['google', 'microsoft', 'email', 'signup'].includes(provider)) throw new Error('Unknown sign-in provider.');
-  const secret = crypto.randomBytes(32).toString('base64url');
+  // Reuse a live secret so an earlier browser tab still works after "Open the browser again".
+  const live = pendingHandoff && Date.now() - pendingHandoff.createdAt < HANDOFF_TTL_MS;
+  const secret = live ? pendingHandoff.secret : crypto.randomBytes(32).toString('base64url');
   pendingHandoff = { secret, createdAt: Date.now() };
   const origin = new URL(WEB_APP_URL).origin;
   const q = `desktop=${encodeURIComponent(secret)}`;

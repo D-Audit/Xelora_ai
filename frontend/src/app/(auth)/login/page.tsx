@@ -10,7 +10,9 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { login } from '@/services/auth';
-import { handBackToDesktop, isDesktopApp, webAppEnabled } from '@/lib/is-desktop';
+import { handBackToDesktop, isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
+import { DesktopAuth } from '@/components/auth/desktop-auth';
+import { ContinueToDesktop } from '@/components/auth/continue-to-desktop';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +30,8 @@ export default function LoginPage() {
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
   const [rememberMe, setRememberMe] = useState(true);
+  const inDesktop = useIsDesktop();
+  const [formFallback, setFormFallback] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Values>({ resolver: zodResolver(schema) });
 
@@ -55,9 +59,14 @@ export default function LoginPage() {
     }
   };
 
+  if (inDesktop && window.xeloraDesktop?.signInWithBrowser && !formFallback) {
+    return <DesktopAuth onUseForm={() => setFormFallback(true)} />;
+  }
+
   return (
     <>
       <AuthHeader title="Sign in to Xelora" subtitle="Welcome back. Pick up where you left off." />
+      <ContinueToDesktop />
       <OAuthButtons />
       {hasOAuthProviders() && <Divider label="or sign in with email" />}
 

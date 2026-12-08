@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Plus, Trash2, Save, Zap } from 'lucide-react';
+import { Plus, Trash2, Save, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -74,7 +74,7 @@ export default function NewWorkflowPage() {
         description="Define the steps once, then run this workflow whenever you need it - each run submits a real instruction to the AI agent."
         actions={
           <Button onClick={handleSave} disabled={isSaving}>
-            {isSaving ? <Zap className="h-4 w-4 animate-pulse" /> : <Save className="h-4 w-4" />}
+            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Save workflow
           </Button>
         }

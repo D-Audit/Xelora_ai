@@ -5,10 +5,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  ArrowUp, Check, ChevronDown, CircleAlert, CircleCheck, FileSpreadsheet, Filter, Loader2, ListChecks,
+  ArrowUp, Check, ChevronDown, CircleAlert, Copy, FileSpreadsheet, Filter, Loader2, ListChecks,
   Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, PictureInPicture2, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
 } from 'lucide-react';
-import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { useIsDesktop } from '@/lib/is-desktop';
 import { LocalAgentBadge } from '@/components/desktop/local-agent';
 import { useFloatingMode } from '@/components/desktop/use-floating-mode';
@@ -51,7 +50,7 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 function actionLabel(toolName: string) {
-  return ACTION_LABELS[toolName] ?? 'Completing an Excel action';
+  return ACTION_LABELS[toolName] ?? 'Updating the workbook';
 }
 
 const QUICK_ACTIONS = [
@@ -60,6 +59,11 @@ const QUICK_ACTIONS = [
   { icon: Sigma, label: 'Add totals and averages', instruction: 'Add formulas that calculate totals and averages for the numeric columns.' },
   { icon: Paintbrush, label: 'Format it as a report', instruction: 'Format the sheet as a clean report: bold headers, consistent number, currency and date formats, and fitted columns.' },
 ];
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+}
 
 export default function AgentPage() {
   const router = useRouter();
@@ -157,7 +161,6 @@ export default function AgentPage() {
     try {
       const record = await uploadFile(file);
       setAttachedFile(record);
-      toast.success(`${file.name} attached.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not attach the file.');
     } finally {
@@ -201,7 +204,7 @@ export default function AgentPage() {
       setMessages(restored);
       setCurrentTaskId(chat.resumable ? chat.id : null);
       if (!chat.resumable) {
-        toast.info('This conversation ended in a previous session - sending a new message will start a fresh one.');
+        toast.info('Your next message will start a new conversation.');
       }
 
       if (chat.resumable && transcript.every((turn) => turn.role !== 'assistant')) {
@@ -284,7 +287,7 @@ export default function AgentPage() {
     // first message; say so instead of showing a spinner that looks stuck.
     let heardBack = false;
     const wakeTimer = window.setTimeout(() => {
-      if (!heardBack) updateAgentMessage(agentMsgId, { currentTask: 'Connecting to Xelora. The first message after a quiet spell can take up to a minute' });
+      if (!heardBack) updateAgentMessage(agentMsgId, { currentTask: 'Connecting. This can take up to a minute' });
     }, 6000);
 
     try {
@@ -357,7 +360,7 @@ export default function AgentPage() {
           if (err instanceof Error && err.message.includes('still processing')) {
             throw err;
           }
-          toast.info('That earlier session had ended - continuing as a new conversation.');
+          toast.info('Continuing in a new conversation.');
           const res = await startTask(instruction, workbookHint, true);
           setCurrentTaskId(res.task_id);
           hydratedRouteRef.current = `chat:${res.task_id}`;
@@ -472,7 +475,7 @@ export default function AgentPage() {
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-xelora-text text-xelora-surface transition-opacity hover:opacity-90 disabled:opacity-30"
             aria-label="Send message"
           >
-            {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+            <ArrowUp className="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -506,16 +509,16 @@ export default function AgentPage() {
         {header}
         <div className="flex flex-1 flex-col items-center justify-center px-4 pb-24">
           <div className="w-full max-w-3xl">
-            <h1 className="mb-8 text-center text-3xl font-semibold tracking-tight text-xelora-text">
-              {openingChatId !== null ? 'Opening conversation…' : `What can I help with${greetingName ? `, ${greetingName}` : ''}?`}
+            <h1 className="mb-8 text-center text-3xl text-xelora-text">
+              {openingChatId !== null ? 'Opening conversation…' : `${greeting()}${greetingName ? `, ${greetingName}` : ''}`}
             </h1>
             {composer}
-            <div className="mt-6 grid gap-2 sm:grid-cols-2">
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
               {QUICK_ACTIONS.map((action) => (
                 <button
                   key={action.label}
                   onClick={() => { setInput(action.instruction); textareaRef.current?.focus(); }}
-                  className="flex items-center gap-3 rounded-xl border border-xelora-border px-4 py-3 text-left text-sm text-xelora-text-secondary transition-colors hover:border-xelora-border-strong hover:bg-xelora-surface-2 hover:text-xelora-text"
+                  className="flex items-center gap-2 rounded-lg border border-xelora-border px-3 py-1.5 text-[13px] text-xelora-text-secondary transition-colors hover:border-xelora-border-strong hover:bg-xelora-surface-2 hover:text-xelora-text"
                 >
                   <action.icon className="h-4 w-4 shrink-0 text-xelora-text-muted" strokeWidth={1.75} />
                   {action.label}
@@ -524,7 +527,7 @@ export default function AgentPage() {
             </div>
             {floating.available && !floating.enabled && !floatTipDismissed && (
               <div className="mt-6 flex items-start gap-3 rounded-xl border border-xelora-border bg-xelora-bg-main px-4 py-3">
-                <PictureInPicture2 className="mt-0.5 h-4 w-4 shrink-0 text-xelora-green" />
+                <PictureInPicture2 className="mt-0.5 h-4 w-4 shrink-0 text-xelora-text-muted" />
                 <div className="min-w-0 flex-1 text-sm">
                   <p className="font-medium text-xelora-text">Work side by side with Excel</p>
                   <p className="mt-0.5 text-xelora-text-secondary">
@@ -585,8 +588,7 @@ export default function AgentPage() {
   );
 }
 
-const STATUS_LINES: Record<string, { icon: typeof CircleCheck; text: string; tone: string }> = {
-  completed: { icon: CircleCheck, text: 'Done · checked in Excel', tone: 'text-xelora-green' },
+const STATUS_LINES: Record<string, { icon: typeof CircleAlert; text: string; tone: string }> = {
   completed_with_warnings: { icon: TriangleAlert, text: 'Mostly done · a few items need a quick check', tone: 'text-xelora-warning' },
   awaiting_approval: { icon: ListChecks, text: 'Waiting for your reply', tone: 'text-xelora-text-secondary' },
   failed: { icon: CircleAlert, text: 'Not finished · see the details above', tone: 'text-xelora-error' },
@@ -611,7 +613,7 @@ function Elapsed() {
     return () => window.clearInterval(timer);
   }, []);
   const seconds = Math.floor((now - started) / 1000);
-  if (seconds < 3) return null;
+  if (seconds < 10) return null;
   return (
     <span className="shrink-0 tabular-nums text-xelora-text-muted">
       {seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}
@@ -642,9 +644,8 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
   const limitError = msg.status === 'error' && /limit|plan|upgrade|quota/i.test(msg.error ?? '');
 
   return (
-    <div className="flex gap-3">
-      <XeloraLogo size="sm" showWordmark={false} className="mt-1 h-6 w-6 shrink-0" />
-      <div className="min-w-0 flex-1 space-y-3">
+    <div>
+      <div className="min-w-0 space-y-3">
         {msg.status === 'error' ? (
           <div className="flex items-start gap-2 rounded-xl border border-xelora-error/20 bg-xelora-error-bg px-4 py-3 text-sm text-xelora-text">
             <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-xelora-error" />
@@ -676,11 +677,11 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
                   className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm text-xelora-text-secondary"
                   aria-expanded={stepsOpen || running}
                 >
-                  {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Table2 className="h-4 w-4" strokeWidth={1.75} />}
-                  <span className="min-w-0 flex-1 truncate">
+                  {!running && <Table2 className="h-4 w-4" strokeWidth={1.75} />}
+                  <span className={`min-w-0 flex-1 truncate ${running ? 'xl-shimmer' : ''}`}>
                     {running
                       ? (latestNote || liveText(cardStatus || 'Working in Excel'))
-                      : `Worked in Excel · ${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`}
+                      : `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`}
                   </span>
                   {running && <Elapsed key={cardStatus ?? ''} />}
                   {hasSteps && <ChevronDown className={`h-4 w-4 transition-transform ${stepsOpen || running ? 'rotate-180' : ''}`} />}
@@ -702,9 +703,8 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
                       )
                     ))}
                     {running && (
-                      <li className="flex items-center gap-2 text-sm text-xelora-text-muted">
-                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                        <span className="min-w-0 truncate">{liveText(cardStatus || 'Working')}</span>
+                      <li className="flex items-center text-sm">
+                        <span className="xl-shimmer min-w-0 truncate">{liveText(cardStatus || 'Working')}</span>
                       </li>
                     )}
                   </ol>
@@ -725,13 +725,17 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
               </div>
             )}
             {running && !showCard && (
-              <p className="flex items-center gap-2 text-sm text-xelora-text-muted">
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                <span className="min-w-0 truncate">{liveText(msg.currentTask || 'Thinking')}</span>
+              <p className="flex items-center gap-2 text-[15px]" role="status">
+                <span className="xl-shimmer min-w-0 truncate">{msg.currentTask ? liveText(msg.currentTask) : 'Thinking'}</span>
                 <Elapsed key={msg.currentTask ?? ''} />
               </p>
             )}
-            {msg.status === 'done' && msg.response && <Markdown text={displayResponse(msg.response)} sources={msg.sources ?? []} />}
+            {msg.status === 'done' && msg.response && (
+              <>
+                <Markdown text={displayResponse(msg.response)} sources={msg.sources ?? []} />
+                <CopyButton text={displayResponse(msg.response)} />
+              </>
+            )}
             {msg.sources && msg.sources.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {msg.sources.map((source) => (
@@ -769,6 +773,30 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
         )}
       </div>
     </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error('Could not copy the reply.');
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      className="-ml-1.5 flex h-7 w-7 items-center justify-center rounded-md text-xelora-text-muted transition-colors hover:bg-xelora-surface-2 hover:text-xelora-text"
+      aria-label={copied ? 'Copied' : 'Copy reply'}
+      title={copied ? 'Copied' : 'Copy'}
+    >
+      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+    </button>
   );
 }
 

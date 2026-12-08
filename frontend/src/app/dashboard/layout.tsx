@@ -66,7 +66,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       )}
 
       <div className="flex flex-1 flex-col overflow-hidden">
-        {!isChatWorkspace && <Topbar />}
+        {!isChatWorkspace && !desktop && <Topbar />}
         <main
           className={cn('flex-1 overflow-y-auto', isChatWorkspace ? 'bg-xelora-surface' : 'bg-xelora-bg-main px-4 py-6 sm:px-8 sm:py-8')}
           id="main-content"

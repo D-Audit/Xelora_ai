@@ -17,7 +17,7 @@ export function XeloraLogo({
   const textSize = size === 'sm' ? 'text-base' : size === 'md' ? 'text-xl' : 'text-2xl';
 
   const textColour =
-    variant === 'light' ? 'text-white' : 'text-xelora-deep-green';
+    variant === 'light' ? 'text-white' : 'text-xelora-text';
 
   return (
     <div className={cn('flex items-center gap-2', className)} aria-label="Xelora">

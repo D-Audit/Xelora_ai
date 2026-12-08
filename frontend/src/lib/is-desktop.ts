@@ -63,11 +63,28 @@ declare global {
   }
 }
 
-/** The secret Xelora Desktop put on the sign-in link it opened in the browser, if any. */
+const SECRET_KEY = 'xelora:desktop-secret';
+const SECRET_TTL_MS = 10 * 60 * 1000;
+const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(value);
+
+/**
+ * The secret Xelora Desktop put on the sign-in link it opened in the browser,
+ * if any. Remembered for this tab, so switching between sign in and sign up,
+ * or retrying after an error, still returns to the app.
+ */
 export function desktopSecretParam(): string | null {
   if (typeof window === 'undefined') return null;
   const value = new URLSearchParams(window.location.search).get('desktop');
-  return value && /^[A-Za-z0-9_-]{32,128}$/.test(value) ? value : null;
+  try {
+    if (validSecret(value)) {
+      window.sessionStorage.setItem(SECRET_KEY, JSON.stringify({ value, at: Date.now() }));
+      return value;
+    }
+    const saved = JSON.parse(window.sessionStorage.getItem(SECRET_KEY) ?? 'null') as { value?: unknown; at?: number } | null;
+    return saved && validSecret(saved.value) && Date.now() - (saved.at ?? 0) < SECRET_TTL_MS ? saved.value : null;
+  } catch {
+    return validSecret(value) ? value : null; // storage unavailable
+  }
 }
 
 /** Returns the signed-in browser session to Xelora Desktop. True if it was handed back. */
@@ -81,6 +98,7 @@ export async function handBackToDesktop(isNewUser: boolean): Promise<boolean> {
   });
   if (!res.ok) return false;
   const { code } = (await res.json()) as { code: string };
+  try { window.sessionStorage.removeItem(SECRET_KEY); } catch { /* storage unavailable */ }
   window.location.href = `/desktop-signin?code=${encodeURIComponent(code)}`;
   return true;
 }

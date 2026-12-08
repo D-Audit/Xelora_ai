@@ -383,11 +383,7 @@ export function ClosingCta() {
   return (
     <section className="bg-white py-24" aria-labelledby="cta-heading">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl border border-xelora-green/20 bg-xelora-success-bg px-6 py-16 text-center sm:px-12">
-          <div
-            className="pointer-events-none absolute inset-x-0 -top-24 h-64 bg-[radial-gradient(ellipse_at_center,rgba(14,122,90,0.14),transparent_70%)]"
-            aria-hidden="true"
-          />
+        <div className="relative overflow-hidden rounded-2xl border border-xelora-border bg-xelora-surface px-6 py-16 text-center sm:px-12">
           <h2 id="cta-heading" className="relative text-3xl font-semibold tracking-tight text-xelora-text sm:text-4xl">
             Hand Xelora your next spreadsheet task
           </h2>
