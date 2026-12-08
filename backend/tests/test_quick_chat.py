@@ -7,64 +7,35 @@ from unittest.mock import MagicMock, patch
 
 import config
 import quick_chat
-from quick_chat import classify_message, pre_route
+from quick_chat import pre_route
 
 SEARCH_HIT = {"verified": True, "provider": "tavily", "results": [
     {"title": "Central Bank", "url": "https://bank.example/rate", "snippet": "Policy rate 5.25%"},
 ]}
 
 
-class QuickChatRoutingTests(unittest.TestCase):
-    def test_greeting_stays_on_quick_chat(self):
-        decision = classify_message("hello")
-        self.assertEqual("chat", decision.kind)
-
-    def test_explanatory_excel_question_stays_on_quick_chat(self):
-        self.assertEqual("chat", classify_message("How do I create a pivot table?").kind)
-
-    def test_clear_workbook_action_uses_task_flow(self):
-        self.assertEqual(
-            "task",
-            classify_message("Create a pivot table from the active worksheet").kind,
-        )
-
-    def test_attachment_always_uses_task_flow(self):
-        self.assertEqual(
-            "task",
-            classify_message("Please review this", workbook_name="sales.xlsx").kind,
-        )
-
-    def test_short_follow_up_uses_task_flow_when_context_exists(self):
-        self.assertEqual(
-            "task",
-            classify_message("Format it as currency", has_workbook_context=True).kind,
-        )
-
-
 class PreRouteTests(unittest.TestCase):
-    def test_clear_spreadsheet_requests_skip_the_model(self):
+    """Only what cannot be misread is decided without the model."""
+
+    def test_attachments_and_confirmations_skip_the_model(self):
         self.assertEqual("task", pre_route("what is in here?", workbook_name="sales.xlsx").kind)
         self.assertEqual("task", pre_route("confirm", has_workbook_context=True).kind)
         self.assertIsNone(pre_route("confirm"))
-        self.assertEqual("task", pre_route("Create a pivot table from the active worksheet").kind)
         self.assertIsNone(pre_route("hello"))
 
-    def test_local_files_and_analysis_are_tasks_but_how_tos_are_not(self):
+    def test_wording_never_decides_what_a_message_means(self):
+        # These all mention Excel, files or data, and some are plain questions:
+        # whether they are work or conversation is the model's call, not a keyword's.
         for text in (
-            r'analyse these datasets make a clear dashboard ,summary ,charts "D:\MOVIE\Video\CocaCola_Kaggle_Analysis.xlsx"',
-            r'Open "C:\Users\Ana\Sales Reports\October.xlsm"',
-            'Inspect /home/ana/Sales reports/october.xlsx',
-            'Analyse sales.csv',
-            'Create a dashboard from this dataset',
-            'Analyse these datasets',
-            'Create charts',
+            r'analyse "D:\MOVIE\Video\CocaCola_Kaggle_Analysis.xlsx"',
+            'Create a pivot table from the active worksheet',
+            'what are the files in my downloads folder and which one is excel and what data does it have',
+            'Summarise the PDFs in my Downloads folder',
+            'How do I open sales.xlsx?',
             'Fix the formulas',
         ):
             with self.subTest(text=text):
-                self.assertEqual("task", pre_route(text).kind)
-                self.assertEqual("task", classify_message(text).kind)
-        for text in ('How do I open sales.xlsx?', 'How do I create a dashboard?', 'hello'):
-            self.assertIsNone(pre_route(text))
+                self.assertIsNone(pre_route(text))
 
     def test_failed_chat_handoff_can_recover_from_history(self):
         history = [
@@ -76,50 +47,25 @@ class PreRouteTests(unittest.TestCase):
             answer = quick_chat.quick_answer("why don't you open it", history, route=True)
         self.assertEqual("task", answer["route"])
         providers.assert_not_called()
-        self.assertEqual("chat", classify_message("why don't you open it").kind)
 
-    def test_named_workbook_never_reaches_a_refusing_chat_model(self):
-        with patch.object(quick_chat, "_providers") as providers:
+    def test_a_named_workbook_goes_to_the_model_which_hands_it_off(self):
+        client = MagicMock()
+        client.messages.create.return_value = _block(stop_reason="tool_use", content=[
+            _block(type="tool_use", id="h", name="start_excel_task", input={"reason": "Analyse a workbook."})])
+        fake_module = pytypes.ModuleType("anthropic")
+        fake_module.Anthropic = MagicMock(return_value=client)
+        quick_chat._answer_cache.clear()
+        with patch.dict(sys.modules, {"anthropic": fake_module}), \
+                patch.object(config, "AI_PROVIDER", "claude"), patch.object(config, "AI_PROVIDER_FALLBACK_CHAIN", []), \
+                patch.object(config, "ANTHROPIC_API_KEY", "k"):
             answer = quick_chat.quick_answer(r'Analyse "D:\Data\sales.xlsx"', route=True)
         self.assertEqual("task", answer["route"])
-        self.assertIsNone(answer["reply"])
-        providers.assert_not_called()
+        client.messages.create.assert_called_once()
 
-
-class SmarterRoutingTests(unittest.TestCase):
-    def check(self, expected, text, context=False):
-        self.assertEqual(expected, classify_message(text, has_workbook_context=context).kind, text)
-
-    def test_questions_about_the_users_workbook_need_the_agent(self):
-        self.check("task", "What is the total in column C?")
-        self.check("task", "Summarise my sheet")
-        self.check("task", "Is cell B4 correct?")
-
-    def test_general_questions_and_how_tos_are_answered(self):
-        self.check("chat", "What is the EUR/USD rate today?")
-        self.check("chat", "How do I sum column C in my sheet?")
-        self.check("chat", "Who is the president of Kenya?")
-        self.check("chat", "write a poem about rain")
-
-    def test_spreadsheet_style_requests_need_the_agent(self):
-        self.check("task", "Create a budget for my family")
-        self.check("task", "Research the latest inflation rate and put it in a table")
-        self.check("task", "Format A1:C10 as currency")
-
-    def test_replies_in_an_excel_conversation_continue_it(self):
-        self.check("task", "Use the Sales sheet", context=True)
-        self.check("task", "continue", context=True)
-        self.check("chat", "continue")
-        self.check("chat", "Why did it fail?", context=True)
-        self.check("chat", "thanks", context=True)
-
-    def test_general_questions_in_an_excel_conversation_are_answered(self):
-        for text in ("between Ronaldo and Messi who is the goat", "Ronaldo vs Messi",
-                     "is Messi better than Ronaldo", "tell me who won the 2022 World Cup"):
-            self.check("chat", text, context=True)
-        for text in ("make it bold", "the second one", "can you make the header bold",
-                     "do the same for March", "now the March column instead"):
-            self.check("task", text, context=True)
+    def test_routing_prompt_covers_files_and_does_not_key_on_words(self):
+        prompt = quick_chat._system_prompt("x", None, False, route=True)
+        self.assertIn("listing what is in a folder", prompt)
+        self.assertIn("never from single words", prompt)
 
 
 class QuickChatEndpointTests(unittest.TestCase):
@@ -131,7 +77,7 @@ class QuickChatEndpointTests(unittest.TestCase):
         import config
         import main
 
-        # No model configured: the wording rules decide, and the chat reply says to try again.
+        # No model configured: nothing guesses from wording, and the reply says to try again.
         with patch.object(config, "LOCAL_API_KEY", "k"), patch.object(config, "GEMINI_API_KEY", ""), \
                 patch.object(config, "ANTHROPIC_API_KEY", ""), patch.object(config, "OPENROUTER_API_KEY", ""):
             client = TestClient(main.app)
@@ -141,7 +87,7 @@ class QuickChatEndpointTests(unittest.TestCase):
         self.assertEqual("chat", chat.json()["route"])
         self.assertTrue(chat.json()["reply"])
         self.assertEqual([], chat.json()["sources"])
-        self.assertEqual({"route": "task", "reply": None}, {k: task.json()[k] for k in ("route", "reply")})
+        self.assertEqual(("chat", True), (task.json()["route"], task.json()["failed"]))
         self.assertEqual(401, denied.status_code)
 
 
@@ -170,8 +116,8 @@ class QuickChatEndpointTests(unittest.TestCase):
         self.assertEqual("Both are great.", events[3]["reply"])
         self.assertNotIn("route", events[3])
         task_events = [json.loads(line) for line in task.text.splitlines() if line.strip()]
-        self.assertEqual(1, len(task_events))
-        self.assertEqual(("route", "task"), (task_events[0]["type"], task_events[0]["route"]))
+        self.assertEqual(["status", "route"], [event["type"] for event in task_events])
+        self.assertEqual("task", task_events[-1]["route"])
 
 
     def test_a_routed_task_is_not_routed_again(self):
@@ -322,11 +268,11 @@ class ClaudeSearchLoopTests(unittest.TestCase):
         quick_chat.quick_answer("make it bold", route=True, excel_context=True)
         self.assertIn("already has Excel work", self.client.messages.create.call_args.kwargs["system"])
 
-    def test_without_a_model_the_wording_rules_route(self):
+    def test_without_a_model_nothing_is_guessed_from_wording(self):
         self.client.messages.create.side_effect = RuntimeError("down")
-        self.assertEqual("task", quick_chat.quick_answer("Sort column B in this sheet", route=True)["route"])
-        failed = quick_chat.quick_answer("Who won the match?", route=True)
-        self.assertEqual(("chat", True), (failed["route"], failed["failed"]))
+        for text in ("Sort column B in this sheet", "Who won the match?"):
+            failed = quick_chat.quick_answer(text, route=True)
+            self.assertEqual(("chat", True), (failed["route"], failed["failed"]), text)
 
     def test_web_search_can_be_disabled(self):
         self.client.messages.create.return_value = _block(stop_reason="end_turn", content=[_block(type="text", text="Hi.")])

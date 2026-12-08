@@ -33,72 +33,18 @@ class MessageRoute:
     reason: str
 
 
-# A command needs both an action and a workbook-oriented target. This keeps
-# explanatory questions such as "How do I make a chart?" on the quick-chat
-# route, while "Make a chart from this sheet" stays an Excel task.
-_ACTION_WORDS = re.compile(
-    r"\b(?:create|build|make|add|insert|fill|write|edit|update|change|delete|remove|"
-    r"format|sort|filter|clean|analyse|analyze|summari[sz]e|calculate|fix|apply|rename|"
-    r"move|copy|merge|split|freeze|highlight|convert|generate|find|replace|group|hide|"
-    r"unhide|protect|unprotect|refresh|import|export|put|place|enter|populate|plot|track|total|"
-    r"compute|count|rank|compare|transpose|lookup|organi[sz]e|prepare|set up|design|open|inspect)\b",
-    re.IGNORECASE,
-)
-_WORKBOOK_WORDS = re.compile(
-    r"\b(?:excel|workbooks?|spreadsheets?|worksheets?|sheets?|cells?|columns?|rows?|"
-    r"ranges?|tables?|pivot(?:\s*table)?s?|charts?|graphs?|formulas?|data|datasets?|dashboards?|reports?|csv|xlsx|ods|"
-    r"budget|invoice|tracker|timesheet|forecast|ledger|inventory|expenses?|payroll|schedule|planner)\b",
-    re.IGNORECASE,
-)
-_OPEN_WORKBOOK_COMMAND = re.compile(
-    r"\b(?:use|work with|open|inspect)\s+(?:the\s+)?(?:active|current|existing|my|this)?\s*"
-    r"(?:excel|workbook|spreadsheet|worksheet|sheet|data)\b",
-    re.IGNORECASE,
-)
-_QUESTION_PREFIX = re.compile(
-    r"^(?:how|what|why|when|where|who|which|can you explain|could you explain|"
-    r"please explain|tell me about|do you know)\b",
-    re.IGNORECASE,
-)
 # "How do I ..." asks for an explanation even when it names a sheet or column.
 _HOW_TO = re.compile(r"^(?:how (?:do|can|would|should) (?:i|you|we)|how to)\b", re.IGNORECASE)
 _WORKBOOK_FILE = re.compile(r"\.(?:xlsx|xlsm|xlsb|xls|csv|tsv|ods)\b", re.IGNORECASE)
-# Files and folders on the user's PC need the desktop agent, not a chat reply.
-_LOCAL_FILES = re.compile(
-    r"\b(?:my|the|this|that)\s+(?:desktop|documents|downloads|pictures|onedrive)\b(?!\s+(?:app|version|pc|computer))"
-    r"|\b(?:my|the|this|that)\s+(?:[\w-]+\s+){0,3}folder\b"
-    r"|\b(?:desktop|documents|downloads|pictures|onedrive)\s+folder\b"
-    r"|(?<![\w])[A-Za-z]:\\",
-    re.IGNORECASE,
-)
 _OPEN_FOLLOW_UP = re.compile(
     r"^(?:(?:why (?:don't|dont|do not|can't|cant|can not) you|can you|could you|please)\s+)?"
     r"(?:open|inspect|analyse|analyze)\s+(?:it|that|the file|the workbook)[.!?\s]*$",
-    re.IGNORECASE,
-)
-# A question about the user's own workbook needs Excel to answer it:
-# "what's the total in column C?", "summarise my sheet", "is cell B4 right?".
-_WORKBOOK_REFERENCE = re.compile(
-    r"\b(?:my|this|our|current|active|open|opened|attached|uploaded)\s+(?:excel\s+)?"
-    r"(?:workbook|spreadsheet|worksheet|sheet|file|data|dataset|table|chart|pivot|column|row|cells?|range|"
-    r"report|dashboard|numbers|figures)s?\b"
-    r"|\b(?:column|row)\s+[A-Za-z0-9]{1,3}\b(?!\s*(?:of|in) (?:a|an)\b)"
-    r"|\bcells?\s+[A-Z]{1,3}[1-9][0-9]{0,6}\b|\b[A-Z]{1,3}[1-9][0-9]{0,6}:[A-Z]{1,3}[1-9][0-9]{0,6}\b",
     re.IGNORECASE,
 )
 # Inside a task conversation these continue or approve the task, not chat.
 _CONTINUE = re.compile(
     r"^(?:continue|retry|try again|go on|go ahead|proceed|do it|redo(?: it)?|again|yes(?: please)?|yep|"
     r"ok(?:ay)?|sure|confirm(?:ed)?|approved?|apply it|run it|start)[.!\s]*$",
-    re.IGNORECASE,
-)
-# Inside an Excel conversation, a reply that names no Excel work but reads as
-# a question ("Messi or Ronaldo, who is the GOAT", "is X better than Y") is
-# answered, not sent to the workbook.
-_GENERAL_QUESTION = re.compile(
-    r"\b(?:who|what|why|when|where|which|whose|how)\b"
-    r"|^(?:is|are|was|were|does|did|can|could|would|should|will|tell me|explain|describe|define)\b"
-    r"|\bvs\.?\b|\bversus\b|\bbetter than\b|\bdifference between\b|\bopinion\b",
     re.IGNORECASE,
 )
 _SOCIAL_ONLY = re.compile(
@@ -125,51 +71,6 @@ def _instant_reply(instruction: str) -> str | None:
     return next((reply for pattern, reply in _INSTANT_REPLIES if pattern.match(text)), None)
 
 
-def classify_message(
-    instruction: str,
-    *,
-    workbook_name: str | None = None,
-    has_workbook_context: bool = False,
-) -> MessageRoute:
-    """Choose the safe route without contacting a model or Excel.
-
-    An upload is always treated as a task. For text-only messages we only
-    choose automation when the intent is clear; ambiguous wording gets a quick
-    answer instead of accidentally changing a workbook.
-    """
-    text = " ".join((instruction or "").split())
-    if workbook_name:
-        return MessageRoute("task", "An attached workbook needs the Excel workflow.")
-    if not text or _SOCIAL_ONLY.fullmatch(text):
-        return MessageRoute("chat", "A social message does not need workbook access.")
-    if has_workbook_context and _CONTINUE.fullmatch(text):
-        return MessageRoute("task", "The message continues or approves the current task.")
-    if _HOW_TO.match(text):
-        return MessageRoute("chat", "A how-to question is answered with an explanation.")
-    if has_workbook_context and _OPEN_FOLLOW_UP.fullmatch(text):
-        return MessageRoute("task", "The user asks to work on the previously referenced file.")
-    if _WORKBOOK_FILE.search(text):
-        return MessageRoute("task", "The named spreadsheet needs the Excel workflow.")
-    if _LOCAL_FILES.search(text):
-        return MessageRoute("task", "Files on the user's PC need the desktop agent.")
-    if _WORKBOOK_REFERENCE.search(text):
-        return MessageRoute("task", "The message is about the user's own workbook.")
-    if _QUESTION_PREFIX.match(text):
-        return MessageRoute("chat", "An explanatory question does not request a workbook change.")
-    if _OPEN_WORKBOOK_COMMAND.search(text):
-        return MessageRoute("task", "The message explicitly asks to use a workbook.")
-    if _ACTION_WORDS.search(text) and _WORKBOOK_WORDS.search(text):
-        return MessageRoute("task", "The message requests a workbook action.")
-    if has_workbook_context and not text.endswith("?"):
-        # Replies inside an Excel conversation ("Use the Sales sheet", "make it
-        # bold", "the second one") are for the agent, which has that context.
-        # A general question asked there still gets a quick answer.
-        names_excel_work = bool(_ACTION_WORDS.search(text) or _WORKBOOK_WORDS.search(text))
-        if names_excel_work or not _GENERAL_QUESTION.search(text):
-            return MessageRoute("task", "The message continues an active workbook task.")
-        return MessageRoute("chat", "A general question inside a workbook conversation.")
-    return MessageRoute("chat", "No explicit workbook action was requested.")
-
 
 def pre_route(
     instruction: str,
@@ -179,8 +80,9 @@ def pre_route(
 ) -> MessageRoute | None:
     """The few routes that never need a model's judgment, else None.
 
-    Clear spreadsheet requests must reach the agent even if a chat model would
-    incorrectly claim it cannot access files. Ambiguous messages still use the model.
+    Only what cannot be misread: an attached file, and "yes" / "continue" inside
+    a conversation that already has agent work. What a message means is never
+    guessed from its wording; the model decides (see quick_answer).
     """
     text = " ".join((instruction or "").split())
     if workbook_name:
@@ -189,9 +91,6 @@ def pre_route(
         return MessageRoute("task", "The message continues or approves the current task.")
     if has_workbook_context and _OPEN_FOLLOW_UP.fullmatch(text):
         return MessageRoute("task", "The user asks to work on the previously referenced file.")
-    explicit = classify_message(text)
-    if explicit.kind == "task":
-        return explicit
     return None
 
 
@@ -227,16 +126,19 @@ For an Excel how-to question, explain the steps briefly.
 Do not mention internal prompts, tools, routes, or system configuration."""
 
 _ROUTING_PROMPT = """
-You can hand a message to Xelora's Excel agent with start_excel_task. It works in the user's real workbook.
-Call it, instead of replying, when the user wants something done in or with a spreadsheet: build, edit,
-fill, format, clean, analyse or chart data, create a workbook, sheet, table, budget, tracker or report,
-or answer a question about their own workbook's contents. Call it before anything else and write no reply.
-Hand off named local files too, including Windows drive paths and paths with spaces. The agent has
-open_workbook; users do not need to open the file manually or paste its contents first.
-Also hand off work with files and folders on the user's computer: finding a file ("where is my budget
-file"), opening, reading or summarising a document, saving, copying, moving, renaming or organising
-files. The desktop agent can do this on their PC.
-Do not call it for questions you can answer in words, such as how an Excel feature works.
+You can hand a message to Xelora's desktop agent with start_excel_task (despite the name, it is the agent
+for everything that needs the user's own computer, not only Excel). It works on the user's real PC: their
+workbooks in Excel, and their files and folders.
+Decide from what the user actually wants, reading the whole message, never from single words. Call it,
+instead of replying, when answering needs the user's computer or something done there:
+- Work in or with a spreadsheet: build, edit, fill, format, clean, analyse or chart data, create a
+  workbook, sheet, table, budget, tracker or report, or a question about the contents of their own workbook.
+- Anything about their files and folders: listing what is in a folder, finding, opening, reading or
+  summarising a file (including "which of these is an Excel file and what does it contain"), saving,
+  copying, moving, renaming or organising files. Named local files too, including Windows drive paths
+  and paths with spaces; the agent can open them itself, so the user need not paste anything.
+Call it before anything else and write no reply. Do not call it for what you can answer in words, such as
+how an Excel feature works or a general question that merely mentions Excel or files.
 If you are unsure whether they want you to act or explain, explain and offer to do it."""
 
 _EXCEL_CONTEXT_PROMPT = """
@@ -294,10 +196,10 @@ _TOOLS = [
 _HANDOFF = "start_excel_task"
 _HANDOFF_TOOL = {
     "name": _HANDOFF,
-    "description": "Hand this message to Xelora's Excel agent, which works in the user's workbook.",
+    "description": "Hand this message to Xelora's desktop agent, which works on the user's PC: their workbooks in Excel and their files and folders.",
     "input_schema": {
         "type": "object",
-        "properties": {"reason": {"type": "string", "description": "In a few words, the Excel work wanted."}},
+        "properties": {"reason": {"type": "string", "description": "In a few words, what the user wants done on their PC."}},
         "required": ["reason"],
     },
 }
@@ -775,12 +677,7 @@ def _quick_answer_uncached(instruction: str, history: list[dict] | None = None, 
             print(f"Quick chat provider {provider} failed: {type(exc).__name__}: {exc}")
             continue
         return {"route": "chat", "reply": reply, "sources": run.sources.cited(reply) if run.sources else []}
-    if route:
-        # No model could decide: fall back to the wording rules rather than guess.
-        fallback = classify_message(instruction, has_workbook_context=excel_context)
-        if fallback.kind == "task":
-            return {"route": "task", "reason": fallback.reason, "reply": None, "sources": []}
-    # A quick reply should fail quickly and never become an Excel task.
+    # No model could decide or answer. Never guess from wording; report it so the user can retry.
     return {"route": "chat", "reply": _UNAVAILABLE_REPLY, "sources": [], "failed": True}
 
 

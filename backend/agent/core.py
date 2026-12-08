@@ -166,9 +166,6 @@ class AgentTask:
         # (pid, window_id) pairs inspected with cua__get_window_state in this
         # task. Cua input is refused for any window not observed first.
         self.cua_observed_targets: set[tuple[int, int]] = set()
-        # Set from the capability route. Default True keeps the established
-        # rule that an Excel task must show a verified workbook change.
-        self.route_requires_workbook = True
         self.workbook_name = workbook_name
         # Set after the first live workbook inspection.  Names such as Book1
         # are not unique, so all later codegen and visual fallback work must
@@ -1993,7 +1990,7 @@ def _non_workbook_task_evidence(task: AgentTask) -> bool:
     Research, file, terminal, and MCP-only requests are judged by their own
     verified results instead of by a workbook change they never asked for.
     """
-    if getattr(task, "route_requires_workbook", True):
+    if _task_needs_workbook(task):
         return False
     for step in task.structured_steps:
         name = str(step.get("tool_name") or "")
@@ -2588,12 +2585,13 @@ def _resolve_named_workbook(task: AgentTask) -> bool:
     return True
 
 
-def _workbook_on_demand(task: AgentTask) -> dict | None:
+def _workbook_on_demand(task: AgentTask, db=None, db_task_id: int = None) -> dict | None:
     """A workbook tool was called before any workbook was chosen.
 
-    None when the task now has a workbook (nothing of the user's was open,
-    so a new one was started); otherwise the result telling the model what
-    is open and how to choose.
+    This is the moment the model has decided the request needs Excel. With
+    nothing of the user's open, a new workbook is started and its environment
+    and structure are returned (the model repeats its call against it);
+    otherwise the result tells the model what is open and how to choose.
     """
     from agent.router import _LOCAL_WORKBOOK
     from skills.excel_shared import list_open_workbooks
@@ -2605,12 +2603,14 @@ def _workbook_on_demand(task: AgentTask) -> dict | None:
             return {"verified": False, "status": "excel_unavailable", "error": f"Excel is not available: {exc}"}
         in_use = [book for book in task.open_workbooks_snapshot if not book.get("blank")]
         if not in_use and not _LOCAL_WORKBOOK.search(task.instruction or ""):
-            try:
-                _start_new_task_workbook(task)
-            except Exception as exc:
-                return {"verified": False, "status": "excel_unavailable", "error": f"Excel could not start: {exc}"}
-            _keep_excel_visible(task)
-            return None
+            result = _select_workbook(task, {"choice": "new"}, db, db_task_id)
+            if result.get("verified") is True:
+                result["note"] = "A new blank workbook was started for this task. Repeat your last call now."
+            else:
+                result["status"] = result.get("status") or "excel_unavailable"
+                result["error"] = (f"{result.get('error') or 'Excel did not start.'} Excel could not be started on this "
+                                   "PC. Do not retry: tell the user what went wrong and finish.")
+            return result
     listing = "\n".join(_describe_open_workbook(book) for book in task.open_workbooks_snapshot or [])
     return {
         "verified": False, "status": "workbook_not_chosen",
@@ -2673,6 +2673,14 @@ def _workspace_copy(user_id: int | None, name: str | None) -> str | None:
 def _workbook_choice_context(task: AgentTask) -> str:
     if not task.workbook_choice_pending:
         return ""
+    if task.open_workbooks_snapshot is None and not getattr(task, "attached_file_name", None):
+        return (
+            "\n\nEXCEL HAS NOT BEEN TOUCHED YET. First work out what the request needs. Questions about files, "
+            "folders or the web are answered with the file and web tools and never need Excel, even if the "
+            "words 'Excel' or 'spreadsheet' appear in them. When the work does need a workbook, call a "
+            "workbook tool (or open_workbook with a file path, or select_workbook): Excel then starts and "
+            "you are shown what is open and how to choose.\n"
+        )
     books = task.open_workbooks_snapshot or []
     listing = "\n".join(_describe_open_workbook(book) for book in books) or "- (no workbooks are open)"
     attached = getattr(task, "attached_file_name", None)
@@ -2838,27 +2846,28 @@ def get_task_completion_status(task: AgentTask) -> str:
     return "completed"
 
 
-def _route_needs_workbook(task: AgentTask) -> bool:
-    """Only open or create a workbook when the request is Excel work.
+def _task_needs_workbook(task: AgentTask) -> bool:
+    """Whether this task is workbook work, judged by what is actually happening.
 
-    "Research today's EUR/USD rate" or "summarise my uploaded notes.txt" must
-    not start Excel and a blank Book1 before the model has even read it.
+    Never guessed from the wording of the request: Excel starts only when the
+    task already has a workbook (an attachment, a follow-up) or when the model
+    itself has used a workbook tool. A question about files, a folder or the
+    web therefore never opens Excel, whatever words it contains.
     """
-    try:
-        from agent.router import route_instruction
-        route = route_instruction(task.instruction, file_access=bool(getattr(task, "has_authenticated_user", False)))
-    except Exception:
+    if task.workbook_name or task.excel_app_pid or task.workbook_path or getattr(task, "attached_file_name", None):
         return True
-    task.route_requires_workbook = bool(set(route.capabilities()) & _WORKBOOK_CAPABILITIES)
-    return task.route_requires_workbook
+    return any(
+        step.get("type") == "action"
+        and (step.get("tool_name") in {"select_workbook", "open_workbook"}
+             or not _usable_before_workbook_choice(str(step.get("tool_name") or "")))
+        for step in task.structured_steps
+    )
 
 
 def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences: dict = None):
     if task.is_paused:
         return task
-    can_start_excel_session = not (
-        task.awaiting_approval and task.defer_excel_until_approval
-    ) and _route_needs_workbook(task)
+    can_start_excel_session = not (task.awaiting_approval and task.defer_excel_until_approval)
     if config.VISUAL_ONLY_MODE and can_start_excel_session:
         task.required_visual_sheet_names = _required_visual_sheet_names(task.instruction)
         if (
@@ -2904,14 +2913,11 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 _keep_excel_visible(task)
         elif getattr(task, "attached_file_name", None) and can_start_excel_session:
             pass  # the model locates the attached file first (see _workbook_choice_context)
-        elif can_start_excel_session:
-            if not _prepare_workbook_choice(task):
-                return task
-            if not task.workbook_choice_pending:
-                _keep_excel_visible(task)
         else:
-            # Not Excel work by the look of it (files on the PC, research):
-            # Excel starts only if a workbook tool is actually needed.
+            # Nothing is bound yet, and the request's wording does not decide
+            # what it needs: the model does. Excel (and any open workbooks)
+            # are touched only when it first calls a workbook tool, see
+            # _workbook_on_demand. Files, folders and research never start it.
             task.workbook_choice_pending = True
             task.open_workbooks_snapshot = None
 
@@ -2961,7 +2967,6 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
         )
         system_prompt += availability_context(route)
         system_prompt += _workbook_choice_context(task)
-        task.route_requires_workbook = bool(set(route.capabilities()) & _WORKBOOK_CAPABILITIES)
         audit.record("task_route", task_user=task.user_id, **route.as_dict())
     except Exception as exc:
         task.log_step(f"Capability routing hint unavailable; continuing with the full catalogue. ({exc})")
@@ -3207,7 +3212,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             changed_workbook = _has_meaningful_workbook_change(task)
             if (
                 not task.text_only_action_retry_used
-                and getattr(task, "route_requires_workbook", True)
+                and (_task_needs_workbook(task) or not has_attempted_action)
                 and not changed_workbook
                 and (not has_attempted_action or seeks_go_ahead)
                 and not _answered_from_workbook_data(task)
@@ -3532,7 +3537,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 providers.submit_tool_result(task, tool_call, result)
                 continue
             if task.workbook_choice_pending and not _usable_before_workbook_choice(tool_name):
-                blocked = _workbook_on_demand(task)
+                blocked = _workbook_on_demand(task, db, db_task_id)
                 if blocked is not None:
                     providers.submit_tool_result(task, tool_call, blocked)
                     continue

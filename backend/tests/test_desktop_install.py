@@ -61,17 +61,19 @@ class ExcelEngineTests(unittest.TestCase):
                 excel_shared.require_excel_engine()
         self.assertIn("pywin32", str(raised.exception))
 
-    def test_new_workbook_task_stops_cleanly_when_excel_is_unavailable(self):
+    def test_new_workbook_task_reports_cleanly_when_excel_is_unavailable(self):
+        from agent.core import _workbook_on_demand
+
+        # Excel is only started when the model first uses a workbook tool.
         task = AgentTask("create a table of 4 rows and 3 columns")
         unavailable = excel_shared.ExcelUnavailableError("pywin32 failed to load: DLL load failed")
-        with patch("agent.core._route_needs_workbook", return_value=True), \
-                patch.object(config, "VISUAL_ONLY_MODE", False), \
+        with patch.object(config, "VISUAL_ONLY_MODE", False), \
                 patch.object(excel_shared, "list_open_workbooks", return_value=[]), \
                 patch.object(excel_shared, "start_task_workbook", side_effect=unavailable):
-            run_task(task)
-        self.assertTrue(task.is_done)
-        self.assertIn("couldn't start Excel", task.final_response)
-        self.assertIn("pywin32", task.final_response)
+            result = _workbook_on_demand(task)
+        self.assertIs(False, result["verified"])
+        self.assertIn("pywin32", result["error"])
+        self.assertIn("Do not retry", result["error"])
 
 
 class SkillLibraryTests(unittest.TestCase):

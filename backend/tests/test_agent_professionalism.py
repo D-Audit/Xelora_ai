@@ -150,8 +150,7 @@ class PlanInsteadOfWorkScenarioTests(unittest.TestCase):
 
         task = core.AgentTask("Clean the data in Sales.xlsx and build a dashboard.")
         books = [{"workbook_name": "Sales.xlsx", "excel_app_pid": 1, "blank": False, "sheets": []}]
-        with patch("agent.core._route_needs_workbook", return_value=True), \
-                patch.object(config, "VISUAL_ONLY_MODE", False), \
+        with patch.object(config, "VISUAL_ONLY_MODE", False), \
                 patch.object(config, "ENABLE_TASK_PLANNER", False), \
                 patch.object(excel_shared, "list_open_workbooks", return_value=books), \
                 patch.object(providers, "active_provider_name", return_value="openai"), \

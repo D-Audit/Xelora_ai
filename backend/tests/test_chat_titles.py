@@ -10,10 +10,10 @@ class ChatTitleTests(unittest.TestCase):
         self.assertEqual("", chat_titles.clean_title("Sure! Here is how you can build that chart in Excel, step by step."))
         self.assertEqual("", chat_titles.clean_title(""))
 
-    def test_folder_requests_go_to_the_desktop_agent(self):
-        for text in ("Summarise the PDFs in my Downloads folder", "List what is in my invoices folder"):
-            self.assertEqual("task", quick_chat.classify_message(text).kind, text)
-        self.assertEqual("chat", quick_chat.classify_message("How do I create a folder?").kind)
+    def test_folder_requests_are_described_to_the_model_as_desktop_agent_work(self):
+        # The model, not a keyword rule, decides; its instructions must say files and folders are agent work.
+        prompt = quick_chat._system_prompt("List what is in my invoices folder", None, False, route=True)
+        self.assertIn("listing what is in a folder", prompt)
 
 
 if __name__ == "__main__":

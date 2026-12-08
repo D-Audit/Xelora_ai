@@ -345,7 +345,7 @@ export default function AgentPage() {
             heardBack = true;
             updateAgentMessage(agentMsgId, route === 'chat'
               ? { kind: 'chat', currentTask: undefined }
-              : { kind: 'task', currentTask: 'Getting your Excel task ready' });
+              : { kind: 'task', currentTask: 'Getting started' });
           },
           onStatus: (status) => {
             heardBack = true;

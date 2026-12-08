@@ -464,19 +464,19 @@ def _answer_directly(task, task_id, user_id) -> bool:
     otherwise open Excel, or wait for Xelora Desktop, just to reply to "hi".
     The answer uses the conversation so far and may search the web.
     """
-    from quick_chat import classify_message, has_agent_work, quick_answer
+    from quick_chat import has_agent_work, pre_route, quick_answer
 
     earlier = task.chat_transcript[:-1]
-    route = classify_message(
-        task.instruction,
-        # A first message names an attachment; later ones inherit the conversation's workbook.
-        workbook_name=None if earlier else task.workbook_name,
-        has_workbook_context=has_agent_work(earlier),
-    )
-    if route.kind != "chat":
+    in_conversation = has_agent_work(earlier)
+    # A first message names an attachment; later ones inherit the conversation's workbook.
+    if pre_route(task.instruction, workbook_name=None if earlier else task.workbook_name,
+                 has_workbook_context=in_conversation) is not None:
         return False
     history = [{"role": turn.get("role"), "text": turn.get("text")} for turn in earlier]
-    answer = quick_answer(task.instruction, history, user_id=user_id)
+    # The model decides, from the whole message, whether this is a conversation or work on the PC.
+    answer = quick_answer(task.instruction, history, user_id=user_id, route=True, excel_context=in_conversation)
+    if answer.get("route") == "task":
+        return False
     task.chat_transcript[-1]["kind"] = "chat"
     task.chat_transcript.append({"role": "assistant", "text": answer["reply"], "kind": "chat",
                                  "sources": answer.get("sources") or []})
@@ -485,7 +485,7 @@ def _answer_directly(task, task_id, user_id) -> bool:
     task.awaiting_approval = False  # there was no plan to approve
     task.defer_excel_until_approval = False
     task.is_done = True
-    task.log_step(f"Answered directly ({route.reason})")
+    task.log_step("Answered directly.")
     try:
         agent_link._persist(task_id, task, get_task_completion_status(task))
     except Exception as exc:

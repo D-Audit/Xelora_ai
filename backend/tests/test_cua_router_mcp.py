@@ -399,7 +399,8 @@ class CompletionStatusTests(unittest.TestCase):
         task.awaiting_approval = False
         task.is_paused = False
         task.started_in_execution_mode = True
-        task.route_requires_workbook = requires_workbook
+        if requires_workbook:
+            task.workbook_name = "Sales.xlsx"  # a bound workbook is what makes it workbook work
         task.structured_steps = steps
         return task
 

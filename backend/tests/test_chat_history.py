@@ -132,9 +132,11 @@ class DirectAnswerTests(ChatHistoryTests):
     def test_workbook_request_still_runs_the_agent(self):
         from agent.core import AgentTask
 
-        with patch("quick_chat.quick_answer") as answer:
+        # The model decides from the whole message; here it hands the request to the agent.
+        handoff = {"route": "task", "reason": "Sort a column.", "reply": None, "sources": []}
+        with patch("quick_chat.quick_answer", return_value=handoff) as answer:
             self.assertFalse(main._answer_directly(AgentTask("Sort column B in my sheet", user_id=USER), 1, USER))
-        answer.assert_not_called()
+        self.assertTrue(answer.call_args.kwargs["route"])
 
     def test_reply_to_the_agents_question_goes_to_the_agent(self):
         from agent.core import AgentTask
@@ -146,11 +148,11 @@ class DirectAnswerTests(ChatHistoryTests):
         main.ACTIVE_TASKS[task_id] = live
         with patch.object(main, "_start_task_in_background") as start:
             self.client.post(f"/task/{task_id}/resume", json={"correction": "Use the Sales sheet"}, headers=self.headers())
-        with patch("quick_chat.quick_answer") as answer:
-            self.assertFalse(main._answer_directly(start.call_args.args[0], task_id, USER))
-        answer.assert_not_called()
-        # /chat tells the model this conversation has Excel work; it hands the reply to the agent.
         handoff = {"route": "task", "reason": "Continue the totals row.", "reply": None, "sources": []}
+        with patch("quick_chat.quick_answer", return_value=handoff) as answer:
+            self.assertFalse(main._answer_directly(start.call_args.args[0], task_id, USER))
+        self.assertTrue(answer.call_args.kwargs["excel_context"])
+        # /chat tells the model this conversation has Excel work; it hands the reply to the agent.
         with patch("quick_chat.quick_answer", return_value=handoff) as answer:
             routed = self.client.post("/chat", json={"instruction": "Use the Sales sheet", "task_id": task_id},
                                       headers=self.headers()).json()
@@ -196,12 +198,25 @@ class ConversationContextTests(unittest.TestCase):
 
 
 class WorkbookGateTests(unittest.TestCase):
-    def test_excel_opens_only_for_workbook_work(self):
-        from agent.core import AgentTask, _route_needs_workbook
+    def test_excel_never_starts_because_of_wording(self):
+        from agent.core import AgentTask, _task_needs_workbook
 
-        self.assertFalse(_route_needs_workbook(AgentTask("Research the latest inflation rate in Rwanda")))
-        self.assertTrue(_route_needs_workbook(AgentTask("Add a SUM formula to column D")))
-        self.assertTrue(_route_needs_workbook(AgentTask("Build a sales dashboard")))
+        for text in (
+            "Research the latest inflation rate in Rwanda",
+            "what are the files in my downloads folder and which one is excel and what data does it have",
+            "Add a SUM formula to column D",
+        ):
+            self.assertFalse(_task_needs_workbook(AgentTask(text)), text)
+
+    def test_excel_is_needed_once_a_workbook_is_bound_or_a_workbook_tool_is_used(self):
+        from agent.core import AgentTask, _task_needs_workbook
+
+        self.assertTrue(_task_needs_workbook(AgentTask("Format it", workbook_name="Sales.xlsx")))
+        files = AgentTask("List my Downloads")
+        files.structured_steps.append({"type": "action", "tool_name": "list_local_folder"})
+        self.assertFalse(_task_needs_workbook(files))
+        files.structured_steps.append({"type": "action", "tool_name": "write_cell"})
+        self.assertTrue(_task_needs_workbook(files))
 
 
 if __name__ == "__main__":
