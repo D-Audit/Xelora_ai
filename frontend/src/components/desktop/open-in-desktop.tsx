@@ -7,6 +7,7 @@ import { CircleCheck, Download, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { useAuthStore } from '@/stores/auth-store';
+import { TermsGate } from '@/components/legal/terms-gate';
 
 /** Only same-site paths are passed on to the app. */
 export function safeAppPath(path: string | null | undefined): string {
@@ -54,6 +55,7 @@ export function OpenInDesktop({ path, welcome = false }: { path: string; welcome
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center bg-xelora-bg-main px-4 py-12">
+      {signedIn && <TermsGate />}
       <Link href="/" aria-label="Xelora home"><XeloraLogo size="md" /></Link>
       <div className="mt-8 w-full max-w-md rounded-2xl border border-xelora-border bg-xelora-surface p-8 text-center shadow-sm">
         <CircleCheck className="mx-auto h-9 w-9 text-xelora-green" strokeWidth={1.75} aria-hidden="true" />

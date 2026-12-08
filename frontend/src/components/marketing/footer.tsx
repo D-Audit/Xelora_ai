@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { site } from '@/lib/site';
+import { SiteNotice } from '@/components/marketing/site-notice';
 
 const footerColumns = [
   {
@@ -63,6 +64,7 @@ const socialLinks = [
 export function MarketingFooter() {
   return (
     <footer className="border-t border-xelora-border bg-white">
+      <SiteNotice />
       <div className="mx-auto max-w-6xl px-4 pb-10 pt-14 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
           <div>
