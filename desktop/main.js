@@ -193,7 +193,29 @@ function createWindow(startUrl = WEB_APP_URL) {
     return { action: 'deny' };
   });
 
-  Menu.setApplicationMenu(null);
+  // No visible menu bar, but keep an Edit menu so Ctrl+C / Ctrl+V / Ctrl+X /
+  // Ctrl+A / Ctrl+Z work in every text field, and add a right-click menu.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+      ],
+    },
+  ]));
+  mainWindow.setMenuBarVisibility(false);
+
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable && !params.selectionText) return;
+    Menu.buildFromTemplate([
+      ...(params.isEditable ? [{ role: 'cut' }] : []),
+      { role: 'copy' },
+      ...(params.isEditable ? [{ role: 'paste' }] : []),
+      { type: 'separator' },
+      { role: 'selectAll' },
+    ]).popup({ window: mainWindow });
+  });
 }
 
 // Floating mode keeps a small Xelora window on top of Excel. Three sizes;

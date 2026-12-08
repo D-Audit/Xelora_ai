@@ -158,10 +158,7 @@ export default function AgentPage() {
 
   const handleAttachClick = () => fileInputRef.current?.click();
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const attachFile = async (file: File) => {
     setIsAttaching(true);
     try {
       const record = await uploadFile(file);
@@ -171,6 +168,20 @@ export default function AgentPage() {
     } finally {
       setIsAttaching(false);
     }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) await attachFile(file);
+  };
+
+  /** Pasting a spreadsheet file attaches it; pasted text goes into the box as usual. */
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const file = Array.from(e.clipboardData.files).find((f) => /\.(xlsx|xls|csv|ods|tsv)$/i.test(f.name));
+    if (!file) return;
+    e.preventDefault();
+    void attachFile(file);
   };
 
   const startNewChat = () => {
@@ -479,6 +490,7 @@ export default function AgentPage() {
           value={input}
           onChange={(e) => { setInput(e.target.value); autoGrow(e.target); }}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={hasMessages ? 'Reply to Xelora…' : 'Ask a question or describe a spreadsheet task…'}
           rows={hasMessages ? 1 : 2}
           aria-label="Message Xelora"
