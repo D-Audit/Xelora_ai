@@ -218,6 +218,25 @@ class WorkbookGateTests(unittest.TestCase):
         files.structured_steps.append({"type": "action", "tool_name": "write_cell"})
         self.assertTrue(_task_needs_workbook(files))
 
+    def test_a_folder_task_is_never_checked_or_shown_as_a_workbook(self):
+        """Looking in a folder must not open Excel, run the workbook check or end as 'mostly done'."""
+        from agent.core import (AgentTask, _has_meaningful_workbook_change, _is_workbook_tool,
+                                get_task_completion_status)
+
+        for name in ("find_local_files", "list_local_folder", "read_local_file", "web_search", "remember", "ask_user"):
+            self.assertFalse(_is_workbook_tool(name), name)
+        for name in ("write_cell", "inspect_workbook", "run_excel_code", "open_workbook", "select_workbook"):
+            self.assertTrue(_is_workbook_tool(name), name)
+
+        task = AgentTask("List the files in a folder")
+        task.is_done = True
+        task.started_in_execution_mode = True
+        task.final_response = "Here is what is in the folder."
+        task.structured_steps.append({"type": "action", "tool_name": "list_local_folder", "status": "success",
+                                      "result": {"verified": True}})
+        self.assertFalse(_has_meaningful_workbook_change(task))
+        self.assertEqual("completed", get_task_completion_status(task))
+
 
 if __name__ == "__main__":
     unittest.main()

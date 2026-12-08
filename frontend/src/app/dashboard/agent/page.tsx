@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   ArrowUp, Check, ChevronDown, CircleAlert, FileSpreadsheet, Filter, Loader2, ListChecks,
-  Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
+  Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, Play, RotateCw, Sigma, Table2, X,
 } from 'lucide-react';
 import { useIsDesktop } from '@/lib/is-desktop';
 import { LocalAgentBadge } from '@/components/desktop/local-agent';
@@ -592,7 +592,6 @@ export default function AgentPage() {
 }
 
 const STATUS_LINES: Record<string, { icon: typeof CircleAlert; text: string; tone: string }> = {
-  completed_with_warnings: { icon: TriangleAlert, text: 'Mostly done · a few items need a quick check', tone: 'text-xelora-warning' },
   awaiting_approval: { icon: ListChecks, text: 'Waiting for your reply', tone: 'text-xelora-text-secondary' },
   failed: { icon: CircleAlert, text: 'Not finished · see the details above', tone: 'text-xelora-error' },
 };

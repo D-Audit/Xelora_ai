@@ -516,9 +516,21 @@ def _asks_for_go_ahead(text: str) -> bool:
     return bool(_GO_AHEAD_REQUEST.search(text or "")) or (text or "").rstrip().endswith("?")
 
 
+def _is_workbook_tool(tool_name) -> bool:
+    """Whether a tool works on a workbook (so Excel is involved), judged by the tool itself.
+
+    File, folder, web, memory and question tools never touch Excel; everything
+    else (the Excel skills, generated code, screen control) does, and so do
+    opening and choosing a workbook.
+    """
+    name = str(tool_name or "")
+    return name in {"select_workbook", "open_workbook"} or not _usable_before_workbook_choice(name)
+
+
 def _has_meaningful_workbook_change(task) -> bool:
     return any(
         step.get("type") == "action"
+        and _is_workbook_tool(step.get("tool_name"))
         and step.get("tool_name") not in _OBSERVATION_TOOL_NAMES
         and step.get("tool_name") not in {"select_workbook", "open_workbook", "ask_user"}
         and step.get("status") == "success"
@@ -2867,9 +2879,7 @@ def _task_needs_workbook(task: AgentTask) -> bool:
     if task.workbook_name or task.excel_app_pid or task.workbook_path or getattr(task, "attached_file_name", None):
         return True
     return any(
-        step.get("type") == "action"
-        and (step.get("tool_name") in {"select_workbook", "open_workbook"}
-             or not _usable_before_workbook_choice(str(step.get("tool_name") or "")))
+        step.get("type") == "action" and _is_workbook_tool(step.get("tool_name"))
         for step in task.structured_steps
     )
 
@@ -3265,8 +3275,12 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             # screenshot.  A structured multi-sheet workbook build does: it
             # must prove the exact sheet list the user requested before Xelora
             # can report success.
+            # The workbook check (fresh inspection, formula scan, delivery
+            # contract) only applies to a task that worked on a workbook; a
+            # folder or web question must neither open Excel nor be judged by it.
             requires_final_verification = (
-                not config.VISUAL_ONLY_MODE or bool(required_visual_sheets)
+                (not config.VISUAL_ONLY_MODE or bool(required_visual_sheets))
+                and _task_needs_workbook(task)
             )
             verification_tool = (
                 "verify_task_completion" if config.VISUAL_ONLY_MODE else "inspect_workbook"
@@ -3818,6 +3832,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 and tool_spec is not None
                 and tool_spec.execution_layer in {"skill", "codegen", "visual", "workspace_import"}
                 and tool_name not in VISUAL_TOOL_NAMES
+                and _is_workbook_tool(tool_name)
             ):
                 _show_target_in_excel(task, tool_name, tool_input)
 
@@ -3825,7 +3840,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
 
             try:
                 pre_check = {"status": "clean"}
-                if tool_spec is not None and tool_spec.execution_layer in {"skill", "codegen", "visual", "workspace_import"}:
+                if tool_spec is not None and _is_workbook_tool(tool_name) and tool_spec.execution_layer in {"skill", "codegen", "visual", "workspace_import"}:
                     from vision.ui_control import handle_blocking_dialogs, _get_agent_excel_window
                     try:
                         win = _get_agent_excel_window()
@@ -3926,7 +3941,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                             break
                 is_failure = isinstance(result, dict) and result.get("verified") is False
 
-                if is_failure and _HAS_WINDOW_SAFETY and tool_spec is not None and tool_spec.execution_layer in {"skill", "codegen", "visual", "workspace_import"}:
+                if is_failure and _HAS_WINDOW_SAFETY and tool_spec is not None and _is_workbook_tool(tool_name) and tool_spec.execution_layer in {"skill", "codegen", "visual", "workspace_import"}:
                     try:
                         win = _get_agent_excel_window()
                         if win and win.handle:
@@ -4105,9 +4120,10 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                     task.final_save_requested = False
                     task.last_delivery_contract = None
                     task.delivery_contract_repair_requests = 0
-                _keep_excel_visible(task)
-                _show_verified_result_in_excel(task, tool_name, tool_input, result)
-                _capture_visual_checkpoint(task, tool_name)
+                if _is_workbook_tool(tool_name):
+                    _keep_excel_visible(task)
+                    _show_verified_result_in_excel(task, tool_name, tool_input, result)
+                    _capture_visual_checkpoint(task, tool_name)
 
             if config.VISUAL_ONLY_MODE and status == "success" and tool_name not in READ_ONLY_TOOL_NAMES:
                 task.successful_visual_actions.add(action_signature)
