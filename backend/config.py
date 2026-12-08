@@ -398,6 +398,7 @@ MEMORY_MAX_RECORDS = {
     "chat_memory": int(os.getenv("MEMORY_MAX_CHAT_RECORDS", "200")),
     "task_history": int(os.getenv("MEMORY_MAX_TASK_RECORDS", "300")),
     "skills": int(os.getenv("MEMORY_MAX_SKILLS", "200")),
+    "notes": int(os.getenv("MEMORY_MAX_NOTES", "100")),
 }
 # Past tasks/skills shown to the agent as context for a new request.
 MEMORY_CONTEXT_ITEMS = int(os.getenv("MEMORY_CONTEXT_ITEMS", "3"))
@@ -415,6 +416,11 @@ QUICK_CHAT_GEMINI_MODEL = os.getenv("QUICK_CHAT_GEMINI_MODEL", "gemini-2.5-flash
 QUICK_CHAT_OPENAI_MODEL = os.getenv("QUICK_CHAT_OPENAI_MODEL", "gpt-6.2-sol")
 QUICK_CHAT_OPENAI_REASONING_EFFORT = os.getenv("QUICK_CHAT_OPENAI_REASONING_EFFORT", "low").strip().lower()
 QUICK_CHAT_OPENAI_MAX_OUTPUT_TOKENS = int(os.getenv("QUICK_CHAT_OPENAI_MAX_OUTPUT_TOKENS", "4000"))
+# The call that also decides "answer it myself, or hand it to the desktop agent"
+# gets more thinking (and a stronger Gemini model): a wrong decision costs more
+# than a slower one. Set these to the quick-chat values to switch it off.
+QUICK_CHAT_ROUTING_OPENAI_REASONING_EFFORT = os.getenv("QUICK_CHAT_ROUTING_OPENAI_REASONING_EFFORT", "medium").strip().lower()
+QUICK_CHAT_ROUTING_GEMINI_MODEL = os.getenv("QUICK_CHAT_ROUTING_GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 # Web search. Keyed providers are tried in this order, then DuckDuckGo (no
 # key; often blocked from cloud hosts). SEARCH_PROVIDER pins a single one.

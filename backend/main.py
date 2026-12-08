@@ -1107,6 +1107,26 @@ def get_user_memory(user_id: int, jwt_user_id: int | None = Depends(_current_use
     return {"profile": profile, "memory_count": profile["total_tasks"]}
 
 
+@app.get("/memory/{user_id}/notes", dependencies=_AUTH)
+def list_user_notes(user_id: int, jwt_user_id: int | None = Depends(_current_user_id_from_jwt)):
+    """What the agent has learned about this user, so they can see all of it."""
+    _require_feature(config.ENABLE_MEMORY_STORAGE, "Agent memory")
+    _assert_user_scope(user_id, jwt_user_id)
+    from memory.notes import list_notes
+    return {"notes": list_notes(user_id)}
+
+
+@app.delete("/memory/{user_id}/notes/{note_id}", dependencies=_AUTH)
+def forget_user_note(user_id: int, note_id: str, jwt_user_id: int | None = Depends(_current_user_id_from_jwt)):
+    """Let the user make the agent forget one thing it learned."""
+    _require_feature(config.ENABLE_MEMORY_STORAGE, "Agent memory")
+    _assert_user_scope(user_id, jwt_user_id)
+    from memory.notes import delete_note
+    if not delete_note(user_id, note_id):
+        raise HTTPException(status_code=404, detail="That note was not found.")
+    return {"deleted": note_id}
+
+
 @app.get("/memory/{user_id}/similar", dependencies=_AUTH)
 def get_similar_memories(user_id: int, query: str, jwt_user_id: int | None = Depends(_current_user_id_from_jwt)):
     _require_feature(config.ENABLE_MEMORY_STORAGE, "Agent memory")

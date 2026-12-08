@@ -67,6 +67,7 @@ _READ_ONLY_SKILLS = {
     "list_vba_macros",
     "check_vba_access",
     "search_knowledge_base",
+    "remember",
 }
 
 _READ_ONLY_VISUAL_TOOLS = {

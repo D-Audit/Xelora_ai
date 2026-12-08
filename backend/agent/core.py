@@ -46,6 +46,7 @@ except ImportError:
 
 HEARTBEAT_FIRST_SECONDS = 10
 HEARTBEAT_EVERY_SECONDS = 20
+STALL_HINT_SECONDS = 60
 
 
 @contextlib.contextmanager
@@ -63,8 +64,16 @@ def _heartbeat(task, label: str):
 
     def beat():
         wait = HEARTBEAT_FIRST_SECONDS
+        hinted = False
         while not stop.wait(wait):
-            task.log_step(f"⏳ {label}… ({int(_time.monotonic() - started)}s)")
+            elapsed = int(_time.monotonic() - started)
+            task.log_step(f"⏳ {label}… ({elapsed}s)")
+            if "Excel" in label and elapsed >= STALL_HINT_SECONDS and not hinted:
+                # Never leave a stuck start looking like normal work: say what to check.
+                hinted = True
+                task.live_status = f"{label}. This is taking longer than usual; if Excel shows a dialog box, close it"
+                task.log_step("Excel is slow to respond. If it is showing a dialog box or a sign-in prompt, "
+                              "close it and the task will continue.")
             wait = HEARTBEAT_EVERY_SECONDS
 
     thread = threading.Thread(target=beat, name="xelora-heartbeat", daemon=True)
@@ -2220,7 +2229,7 @@ class _ObservationToolNames(frozenset):
 
 
 _OBSERVATION_TOOL_NAMES = _ObservationToolNames({
-    "select_workbook", "ask_user",
+    "select_workbook", "ask_user", "remember",
     "get_excel_version", "inspect_workbook", "read_range", "screenshot_active_window",
     "take_screenshot", "parse_screen", "inspect_popup", "search_cached_elements",
     "get_active_sheet_name", "verify_current_sheet", "get_sheet_info", "get_cell_value",
@@ -2477,7 +2486,7 @@ _WORKBOOK_FREE_TOOLS = {
     "ask_user", "select_workbook", "open_workbook", "web_search", "web_fetch",
     "list_workspace_files", "read_workspace_file", "search_workspace_files",
     "get_workspace_file_metadata", "create_workspace_file", "update_workspace_file",
-    "search_knowledge_base", "run_terminal", "get_execution_capabilities",
+    "search_knowledge_base", "remember", "run_terminal", "get_execution_capabilities",
     "find_local_files", "list_local_folder", "read_local_file", "save_local_file", "create_local_folder",
     "copy_local_file", "move_local_file", "recycle_local_file", "open_local_file",
 }
@@ -2598,7 +2607,8 @@ def _workbook_on_demand(task: AgentTask, db=None, db_task_id: int = None) -> dic
 
     if task.open_workbooks_snapshot is None:
         try:
-            task.open_workbooks_snapshot = list_open_workbooks()
+            with _heartbeat(task, "Checking what is open in Excel"):
+                task.open_workbooks_snapshot = list_open_workbooks()
         except Exception as exc:
             return {"verified": False, "status": "excel_unavailable", "error": f"Excel is not available: {exc}"}
         in_use = [book for book in task.open_workbooks_snapshot if not book.get("blank")]

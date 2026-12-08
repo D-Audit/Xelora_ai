@@ -133,10 +133,11 @@ Decide from what the user actually wants, reading the whole message, never from 
 instead of replying, when answering needs the user's computer or something done there:
 - Work in or with a spreadsheet: build, edit, fill, format, clean, analyse or chart data, create a
   workbook, sheet, table, budget, tracker or report, or a question about the contents of their own workbook.
-- Anything about their files and folders: listing what is in a folder, finding, opening, reading or
-  summarising a file (including "which of these is an Excel file and what does it contain"), saving,
-  copying, moving, renaming or organising files. Named local files too, including Windows drive paths
-  and paths with spaces; the agent can open them itself, so the user need not paste anything.
+- Anything about their files and folders: listing what is in a folder, finding, opening, reading,
+  describing or summarising a file, saving, copying, moving, renaming or organising files. This holds
+  even when the question mentions Excel or data only to describe the files. Named local files too,
+  including Windows drive paths and paths with spaces; the agent can open them itself, so the user
+  need not paste anything.
 Call it before anything else and write no reply. Do not call it for what you can answer in words, such as
 how an Excel feature works or a general question that merely mentions Excel or files.
 If you are unsure whether they want you to act or explain, explain and offer to do it."""
@@ -236,6 +237,12 @@ class _Run:
     on_status: Callable[[str], None] | None = None
     tools: list[dict] = field(default_factory=list)
 
+    @property
+    def routing(self) -> bool:
+        """This call also decides whether the message is work for the desktop agent."""
+        return any(tool.get("name") == _HANDOFF or tool.get("function", {}).get("name") == _HANDOFF
+                   for tool in self.tools)
+
     def rounds(self) -> int:
         """Tool rounds before the model must answer: searches need several, a hand-off one."""
         if self.sources is not None:
@@ -324,9 +331,14 @@ def _clean_history(history: list[dict] | None) -> list[dict[str, str]]:
     return clean
 
 
-def _gemini_models() -> list[str]:
-    """The quick-chat model, then up to one fallback from the task chain."""
-    models = [config.QUICK_CHAT_GEMINI_MODEL, *config.GEMINI_MODEL_CHAIN]
+def _gemini_models(routing: bool = False) -> list[str]:
+    """The quick-chat model, then up to one fallback from the task chain.
+
+    A call that also decides whether to hand the message to the agent uses the
+    stronger routing model: a wrong decision costs more than a slower one.
+    """
+    first = (config.QUICK_CHAT_ROUTING_GEMINI_MODEL if routing else "") or config.QUICK_CHAT_GEMINI_MODEL
+    models = [first, *config.GEMINI_MODEL_CHAIN]
     return list(dict.fromkeys(model for model in models if model))[:2] or ["gemini-2.5-flash-lite"]
 
 
@@ -334,7 +346,7 @@ def _gemini_reply(instruction: str, history: list[dict[str, str]], system: str, 
     if not config.GEMINI_API_KEY:
         raise RuntimeError("Gemini is not configured.")
     last_error: Exception | None = None
-    for index, model in enumerate(_gemini_models()):
+    for index, model in enumerate(_gemini_models(run.routing)):
         if index and run.remaining() < _ANSWER_RESERVE_SECONDS:
             break
         try:
@@ -543,7 +555,8 @@ def _openai_reply_with(model: str, instruction: str, history: list[dict[str, str
     rounds = run.rounds()
     for round_index in range(rounds + 1):
         payload = oai.base_payload(model, system, items, max_output_tokens=config.QUICK_CHAT_OPENAI_MAX_OUTPUT_TOKENS,
-                                   reasoning_effort=config.QUICK_CHAT_OPENAI_REASONING_EFFORT)
+                                   reasoning_effort=(config.QUICK_CHAT_ROUTING_OPENAI_REASONING_EFFORT
+                                                     if run.routing else config.QUICK_CHAT_OPENAI_REASONING_EFFORT))
         if tools:
             # The last round (or a run short of time) must answer with what it has.
             payload["tools"] = tools

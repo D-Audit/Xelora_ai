@@ -40,3 +40,33 @@ settings that control it. All settings live in `backend/.env` (see
   - OpenAI: Settings → Limits → set a monthly budget and email alerts; Settings → API keys → give the key only the Responses permission it needs (restricted key).
   - Repeat for any fallback provider whose key is configured (Anthropic, Gemini, OpenRouter).
   - Rotate a key at once if it is ever pasted somewhere public.
+
+## 5. Judgment: the model decides, code only guards
+
+Nothing in the code guesses what a request *means* from its wording. The model
+reads the whole message and decides; code only enforces safety.
+
+| Decision | Who makes it | Where |
+|---|---|---|
+| Answer in words, or hand to the desktop agent | The model, using a stronger setting than plain chat (`QUICK_CHAT_ROUTING_OPENAI_REASONING_EFFORT`, `QUICK_CHAT_ROUTING_GEMINI_MODEL`) | `quick_chat.py` |
+| Does this need Excel? | The model, by calling a workbook tool. Excel starts on that first call, never at task start | `agent/core.py` `_workbook_on_demand` |
+| Is it unclear? | The model asks one question (`ask_user`) | prompts |
+| Destructive file actions, spending caps, time limits | Code (guardrails) | `tools/local_pc.py`, `agent/usage.py` |
+
+A slow Excel start is shown honestly: after 60 s the live status says Excel is slow and to close any dialog box.
+
+## 6. Learning from experience
+
+- Every finished task is stored (task history, chat memory, learned skills) and similar past tasks are shown to the model next time, failures marked "do not repeat what went wrong".
+- Notes (`memory/notes.py`): the model keeps preferences, facts about the user's PC and lessons with the `remember` tool. The newest preferences and PC facts, plus lessons that share words with the request, are shown at the start of each conversation, as context and never as instructions.
+- The user can see and delete notes: `GET /memory/{user_id}/notes`, `DELETE /memory/{user_id}/notes/{note_id}`.
+- `MEMORY_MAX_NOTES` caps the list; the least recently used notes drop first.
+
+## 7. Evals: testing judgment without teaching to the test
+
+`backend/evals/routing_cases.json` holds realistic requests and the decision a good agent makes. Run it by hand against the real model:
+
+    cd backend
+    python -m evals.run_routing_evals --min-pass 0.9
+
+Every miss becomes a general improvement (a clearer principle, a better tool description), never a special case. `tests/test_eval_cases.py` fails if any eval request is copied into a prompt. Add a case whenever a real request goes wrong.
