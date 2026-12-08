@@ -10,6 +10,7 @@ import { LocalAgentBridge } from '@/components/desktop/local-agent';
 import { DesktopTitleBar } from '@/components/desktop/title-bar';
 import { isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
 import { cn } from '@/lib/utils';
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, initialize } = useAuthStore();
@@ -35,9 +36,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (!inApp || isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-xelora-bg-main">
-        <div className="h-5 w-5 animate-spin rounded-full border-2 border-xelora-border-strong border-t-xelora-text" aria-label="Loading" />
-      </div>
+      <XeloraLoader full size={64} />
     );
   }
 

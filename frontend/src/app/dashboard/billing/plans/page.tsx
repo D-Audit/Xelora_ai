@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DashboardPageHeader } from '@/components/dashboard/page-header';
@@ -59,7 +60,7 @@ export default function BillingPlansPage() {
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-xelora-text-muted" />
+        <XeloraLoader size={40} className="py-0" />
       </div>
     );
   }

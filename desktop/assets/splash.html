@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Xelora</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    /* The window's own background colour (main.js) shows through, so light and dark both match. */
+    body { display: flex; align-items: center; justify-content: center; background: transparent; -webkit-app-region: drag; }
+    g { transform-box: fill-box; transform-origin: center; animation: tile 1.4s ease-in-out infinite both; }
+    @keyframes tile { 0%, 70%, 100% { opacity: 0.3; transform: scale(0.82); } 35% { opacity: 1; transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) { g { animation: none; } }
+  </style>
+</head>
+<body>
+  <svg width="64" height="64" viewBox="0 0 32 32" fill="none" role="img" aria-label="Loading Xelora">
+    <g>
+      <rect x="1" y="1" width="14" height="14" rx="3" fill="#0B5D46" />
+      <path d="M5 5l6 6M11 5l-6 6" stroke="#00ED64" stroke-width="2.2" stroke-linecap="round" />
+    </g>
+    <g style="animation-delay: 0.2s">
+      <rect x="17" y="1" width="14" height="14" rx="3" fill="#00845E" />
+    </g>
+    <g style="animation-delay: 0.4s">
+      <rect x="17" y="17" width="14" height="14" rx="3" fill="#0B5D46" />
+      <path d="M21 21l6 6M27 21l-6 6" stroke="#00ED64" stroke-width="2.2" stroke-linecap="round" />
+    </g>
+    <g style="animation-delay: 0.6s">
+      <rect x="1" y="17" width="14" height="14" rx="3" fill="#00845E" />
+    </g>
+  </svg>
+</body>
+</html>

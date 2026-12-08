@@ -171,9 +171,14 @@ function createWindow(startUrl = WEB_APP_URL) {
     mainWindow.show();
   });
 
-  mainWindow.loadURL(startUrl).catch(() => {
-    mainWindow.loadFile(path.join(__dirname, 'assets', 'offline.html'));
-  });
+  // Show the animated logo at once; it stays on screen until the app's page arrives.
+  mainWindow.loadFile(path.join(__dirname, 'assets', 'splash.html'))
+    .catch(() => {})
+    .then(() => mainWindow.loadURL(startUrl))
+    .catch((error) => {
+      // ERR_ABORTED means another navigation (a xelora:// link) took over.
+      if (error?.code !== 'ERR_ABORTED') mainWindow.loadFile(path.join(__dirname, 'assets', 'offline.html'));
+    });
 
   // Ctrl+Shift+F (Cmd+Shift+F on a Mac) floats Xelora over Excel and back.
   mainWindow.webContents.on('before-input-event', (event, input) => {

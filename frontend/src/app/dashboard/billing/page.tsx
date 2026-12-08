@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CreditCard, Ban, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -60,7 +61,7 @@ export default function BillingPage() {
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-xelora-text-muted" />
+        <XeloraLoader size={40} className="py-0" />
       </div>
     );
   }

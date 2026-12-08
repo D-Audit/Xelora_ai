@@ -14,6 +14,7 @@ import { useFloatingMode } from '@/components/desktop/use-floating-mode';
 import { FloatOffer, useAutoFloat } from '@/components/desktop/float-prompts';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
+import { XeloraMark } from '@/components/ui/xelora-loader';
 import { Markdown } from '@/components/chat/markdown';
 import {
   startTask, quickChatStream, getTaskProgress, pauseTask, resumeTask,
@@ -539,7 +540,7 @@ export default function AgentPage() {
       {header}
       <div className="flex-1 overflow-y-auto px-4">
         <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10 pt-6">
-          {messages.map((msg) =>
+          {messages.map((msg, index) =>
             msg.role === 'user' ? (
               <div key={msg.id} className="flex flex-col items-end gap-1.5">
                 {msg.attachment && (
@@ -552,7 +553,7 @@ export default function AgentPage() {
                 </div>
               </div>
             ) : (
-              <AgentReply key={msg.id} msg={msg} onPauseResume={() => void handlePauseResume(msg)} onRetry={() => retryMessage(msg)} />
+              <AgentReply key={msg.id} msg={msg} isLast={index === messages.length - 1} onPauseResume={() => void handlePauseResume(msg)} onRetry={() => retryMessage(msg)} />
             )
           )}
           {excelTaskId && floating.available && !floating.enabled && !autoFloat && (
@@ -602,8 +603,9 @@ function Elapsed() {
   );
 }
 
-function AgentReply({ msg, onPauseResume, onRetry }: {
+function AgentReply({ msg, isLast, onPauseResume, onRetry }: {
   msg: Extract<ChatMessage, { role: 'agent' }>;
+  isLast: boolean;
   onPauseResume: () => void;
   onRetry: () => void;
 }) {
@@ -705,12 +707,6 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
                 </div>
               </div>
             )}
-            {running && !showCard && (
-              <p className="flex items-center gap-2 text-[15px]" role="status">
-                <span className="xl-shimmer min-w-0 truncate">{msg.currentTask ? liveText(msg.currentTask) : 'Thinking'}</span>
-                <Elapsed key={msg.currentTask ?? ''} />
-              </p>
-            )}
             {msg.status === 'done' && msg.response && (
               <>
                 <Markdown text={displayResponse(msg.response)} sources={msg.sources ?? []} />
@@ -741,6 +737,17 @@ function AgentReply({ msg, onPauseResume, onRetry }: {
             )}
             {msg.status === 'paused' && <p className="text-xs font-medium text-xelora-warning">Paused</p>}
           </>
+        )}
+        {(running || (isLast && msg.status !== 'error')) && (
+          <div className="flex min-h-6 items-center gap-2.5 text-[15px]" role={running ? 'status' : undefined}>
+            <XeloraMark size={22} animate={running} />
+            {running && !showCard && (
+              <>
+                <span className="xl-shimmer min-w-0 truncate">{msg.currentTask ? liveText(msg.currentTask) : 'Thinking'}</span>
+                <Elapsed key={msg.currentTask ?? ''} />
+              </>
+            )}
+          </div>
         )}
         {msg.taskId > 0 && (msg.status === 'running' || msg.status === 'paused') && (
           <button

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { DashboardPageHeader } from '@/components/dashboard/page-header';
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,7 @@ export default function BillingInvoicesPage() {
       <Card className="overflow-hidden">
         {isLoading ? (
           <div className="flex h-40 items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-xelora-text-muted" />
+            <XeloraLoader size={40} className="py-0" />
           </div>
         ) : invoices.length === 0 ? (
           <div className="p-8 text-center text-sm text-xelora-text-secondary">

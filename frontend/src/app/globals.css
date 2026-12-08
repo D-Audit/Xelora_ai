@@ -151,6 +151,10 @@ a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), sum
   animation: xl-shimmer 1.8s linear infinite;
 }
 
+/* Loading mark (components/ui/xelora-loader.tsx). */
+@keyframes xl-tile { 0%, 70%, 100% { opacity: 0.3; transform: scale(0.82); } 35% { opacity: 1; transform: scale(1); } }
+.xl-tile { transform-box: fill-box; transform-origin: center; animation: xl-tile 1.4s ease-in-out infinite both; }
+
 /* Landing page product walkthrough (components/marketing/hero-demo.tsx). */
 @keyframes xl-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes xl-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }

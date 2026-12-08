@@ -1,5 +1,6 @@
 'use client';
 
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/auth-store';
@@ -22,7 +23,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [isLoading, isAuthenticated, router, user?.isAdmin]);
 
   if (isLoading) {
-    return <div className="min-h-screen bg-xelora-bg-main" />;
+    return <XeloraLoader full size={64} />;
   }
 
   if (!isAuthenticated || !user?.isAdmin) {

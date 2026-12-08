@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
 import { site } from '@/lib/site';
 import { cn } from '@/lib/utils';
+import { XeloraLoader } from '@/components/ui/xelora-loader';
 
 const intro = [
   { icon: Table2, title: 'Works in real Excel', text: 'Describe a task. Xelora carries it out in Excel on your PC and checks the result.' },
@@ -46,7 +47,7 @@ export default function OnboardingPage() {
     router.push(prompt ? `/dashboard/agent?prompt=${encodeURIComponent(prompt)}` : '/dashboard/agent');
   };
 
-  if (!inApp || isLoading) return null;
+  if (!inApp || isLoading) return <XeloraLoader full size={64} />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-white">
