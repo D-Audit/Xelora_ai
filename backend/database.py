@@ -25,6 +25,7 @@ def _upgrade_task_schema() -> None:
         "transcript": "TEXT",
         "raw_messages": "TEXT",
         "workbook_name": "VARCHAR",
+        "title": "VARCHAR",
         "is_read": "BOOLEAN NOT NULL DEFAULT FALSE",
     }
 

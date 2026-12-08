@@ -16,7 +16,7 @@ export default function TeamRolesPage() {
       <DashboardPageHeader
         eyebrow="Team"
         title="Role matrix"
-        description="A simple description of the permissions model used in the mock workspace."
+        description="What each role is meant to be able to do."
       />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {roles.map((role) => (

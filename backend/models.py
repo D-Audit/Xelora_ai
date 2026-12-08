@@ -39,6 +39,7 @@ class Task(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
     instruction = Column(Text, nullable=False)
+    title = Column(String, nullable=True)  # named by chat_titles.py
     status = Column(String, default="running")
     created_at = Column(DateTime, default=_now)
     completed_at = Column(DateTime, nullable=True)

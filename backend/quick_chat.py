@@ -63,6 +63,14 @@ _QUESTION_PREFIX = re.compile(
 # "How do I ..." asks for an explanation even when it names a sheet or column.
 _HOW_TO = re.compile(r"^(?:how (?:do|can|would|should) (?:i|you|we)|how to)\b", re.IGNORECASE)
 _WORKBOOK_FILE = re.compile(r"\.(?:xlsx|xlsm|xlsb|xls|csv|tsv|ods)\b", re.IGNORECASE)
+# Files and folders on the user's PC need the desktop agent, not a chat reply.
+_LOCAL_FILES = re.compile(
+    r"\b(?:my|the|this|that)\s+(?:desktop|documents|downloads|pictures|onedrive)\b(?!\s+(?:app|version|pc|computer))"
+    r"|\b(?:my|the|this|that)\s+(?:[\w-]+\s+){0,3}folder\b"
+    r"|\b(?:desktop|documents|downloads|pictures|onedrive)\s+folder\b"
+    r"|(?<![\w])[A-Za-z]:\\",
+    re.IGNORECASE,
+)
 _OPEN_FOLLOW_UP = re.compile(
     r"^(?:(?:why (?:don't|dont|do not|can't|cant|can not) you|can you|could you|please)\s+)?"
     r"(?:open|inspect|analyse|analyze)\s+(?:it|that|the file|the workbook)[.!?\s]*$",
@@ -142,6 +150,8 @@ def classify_message(
         return MessageRoute("task", "The user asks to work on the previously referenced file.")
     if _WORKBOOK_FILE.search(text):
         return MessageRoute("task", "The named spreadsheet needs the Excel workflow.")
+    if _LOCAL_FILES.search(text):
+        return MessageRoute("task", "Files on the user's PC need the desktop agent.")
     if _WORKBOOK_REFERENCE.search(text):
         return MessageRoute("task", "The message is about the user's own workbook.")
     if _QUESTION_PREFIX.match(text):

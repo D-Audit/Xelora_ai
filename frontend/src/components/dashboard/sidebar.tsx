@@ -88,10 +88,22 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
 
   useEffect(() => {
     if (collapsed) return;
-    const load = () => listChats().then(setChats).catch(() => setChats([]));
-    load();
+    let retry: number | undefined;
+    const load = () => listChats()
+      .then((items) => {
+        setChats(items);
+        window.dispatchEvent(new CustomEvent('xelora:chats-loaded', { detail: items }));
+        // New names arrive a few seconds after the first request for them.
+        window.clearTimeout(retry);
+        if (items.some((chat) => chat.title_pending)) retry = window.setTimeout(load, 4000);
+      })
+      .catch(() => setChats([]));
+    void load();
     window.addEventListener('xelora:chats-updated', load);
-    return () => window.removeEventListener('xelora:chats-updated', load);
+    return () => {
+      window.clearTimeout(retry);
+      window.removeEventListener('xelora:chats-updated', load);
+    };
   }, [collapsed]);
 
   useEffect(() => {
@@ -152,7 +164,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
       <div className={cn('px-2.5', desktop && 'pt-3')}>
         <Link
           href="/dashboard/agent?new=1"
-          onClick={close}
+          onClick={() => { window.dispatchEvent(new Event('xelora:new-chat')); close(); }}
           title="New chat"
           className={cn(
             'flex h-8 items-center gap-2.5 rounded-lg text-sm text-xelora-text transition-colors hover:bg-xelora-surface-2',

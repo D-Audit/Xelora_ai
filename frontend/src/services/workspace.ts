@@ -76,7 +76,17 @@ export async function getFiles(): Promise<FileItem[]> {
   return data.files;
 }
 
+// The web host rejects request bodies over 4.5 MB, with an unhelpful error.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+function checkUploadSize(file: File) {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Files over 4 MB cannot be uploaded yet. Open the workbook in Excel and ask Xelora to work on it there.');
+  }
+}
+
 export async function uploadFile(file: File): Promise<FileItem> {
+  checkUploadSize(file);
   const form = new FormData();
   form.append('upload', file);
   const res = await fetch('/api/files', { method: 'POST', body: form });
@@ -89,6 +99,7 @@ export async function getFile(id: string): Promise<FileDetail> {
 }
 
 export async function uploadFileVersion(id: string, file: File): Promise<FileItem> {
+  checkUploadSize(file);
   const form = new FormData();
   form.append('upload', file);
   const res = await fetch(`/api/files/${id}/versions`, { method: 'POST', body: form });

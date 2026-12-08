@@ -85,7 +85,7 @@ export default function PricingPage() {
               <div key={plan.tier} className={cn('flex flex-col rounded-2xl border p-6', featured ? 'border-xelora-green ring-1 ring-xelora-green' : 'border-xelora-border')}>
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-xelora-text">{plan.name}</h2>
-                  {featured && <span className="rounded-full bg-xelora-success-bg px-2 py-0.5 text-[11px] font-medium text-xelora-green">Most popular</span>}
+                  {featured && <span className="rounded-full bg-xelora-success-bg px-2 py-0.5 text-[11px] font-medium text-xelora-green">Recommended</span>}
                 </div>
                 <p className="mt-4 text-4xl font-semibold tracking-tight text-xelora-text">
                   {price === null ? 'Custom' : price === 0 ? 'Free' : `$${price}`}

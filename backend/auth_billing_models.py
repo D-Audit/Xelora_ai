@@ -45,6 +45,16 @@ class AuthUser(Base):
     usage_records = relationship("UsageRecord", back_populates="auth_user")
 
 
+class TermsAcceptance(Base):
+    """Proof of which Terms and Privacy Policy version a user agreed to, and when."""
+    __tablename__ = "terms_acceptances"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    version = Column(String, nullable=False)
+    accepted_at = Column(DateTime, default=_now, nullable=False)
+
+
 class Subscription(Base):
     __tablename__ = "subscriptions"
 

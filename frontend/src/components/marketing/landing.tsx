@@ -1,22 +1,17 @@
 import Link from 'next/link';
 import {
-  ArrowRight, Check, Cloud, Download, FolderSync, Globe, History, KeyRound,
-  ListChecks, Lock, Monitor, ShieldCheck, Table2, Workflow,
+  ArrowRight, Check, Download, Globe, History, KeyRound,
+  ListChecks, Lock, Monitor, PictureInPicture2, ShieldCheck, Table2, Workflow,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { planHighlights, plans } from '@/data/plans';
 import { site } from '@/lib/site';
 import { HeroDemo } from '@/components/marketing/hero-demo';
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm font-medium text-xelora-green">{children}</p>;
-}
-
-function SectionTitle({ eyebrow, title, description, id }: { eyebrow: string; title: string; description?: string; id: string }) {
+function SectionTitle({ title, description, id }: { title: string; description?: string; id: string }) {
   return (
     <div className="max-w-2xl">
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h2 id={id} className="mt-2 text-3xl font-semibold tracking-tight text-xelora-text sm:text-4xl">{title}</h2>
+      <h2 id={id} className="text-3xl font-semibold tracking-tight text-xelora-text sm:text-4xl">{title}</h2>
       {description && <p className="mt-4 text-base leading-relaxed text-xelora-text-secondary">{description}</p>}
     </div>
   );
@@ -37,8 +32,8 @@ export function Hero() {
             Describe the work.<br className="hidden sm:block" /> Xelora does it in Excel.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-xelora-text-secondary">
-            Clean data, build pivot tables and charts, write formulas and format reports by asking in plain
-            language. Xelora works in your own copy of Excel, checks every change, and asks before anything big.
+            Clean data, write formulas, build pivot tables and charts, and format reports by asking in plain
+            language. Xelora works in the Excel you already use and asks before making big changes.
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button size="lg" asChild>
@@ -64,32 +59,32 @@ const capabilities = [
   {
     icon: Table2,
     title: 'Works in real Excel',
-    text: 'Formulas, pivot tables, charts, conditional formatting, data validation, macros and more. 75 built-in Excel actions, run in your own copy of Excel.',
+    text: 'Formulas, pivot tables, charts, formatting, data validation and macros, made in your own workbook, where you can see and edit every one.',
   },
   {
     icon: ShieldCheck,
-    title: 'Checks its own work',
-    text: 'After each change Xelora reads the workbook back. A task is only marked complete when the result is verified, and it tells you plainly when something did not work.',
+    title: 'Checks the result',
+    text: 'Xelora reads the workbook back after making changes, and tells you plainly if something needs your attention.',
   },
   {
     icon: ListChecks,
-    title: 'Asks before big changes',
-    text: 'For larger or destructive requests Xelora proposes a plan and waits for you to confirm. You can pause a running task at any time.',
+    title: 'Keeps you in control',
+    text: 'Larger or destructive changes wait for your confirmation. You can pause a running task at any time.',
+  },
+  {
+    icon: PictureInPicture2,
+    title: 'Floats beside Excel',
+    text: 'Keep Xelora in a small window on top of your workbook and watch the changes as they happen.',
   },
   {
     icon: Globe,
-    title: 'Answers questions, with sources',
-    text: 'Ask anything. When a question needs current facts, such as an exchange rate or a new regulation, Xelora searches the web and links the sources it used.',
-  },
-  {
-    icon: FolderSync,
-    title: 'Your files, kept in sync',
-    text: 'Upload spreadsheets to your workspace with version history. Xelora Desktop keeps a local copy and saves the workbooks it changes back as new versions.',
+    title: 'Answers with sources',
+    text: 'Ask how to do something, or for a current figure such as an exchange rate. Xelora searches the web when needed and links what it used.',
   },
   {
     icon: History,
-    title: 'Remembers the conversation',
-    text: 'Every conversation is saved. Follow-ups like “now make it a chart” keep their context, and Xelora learns from tasks you have run before.',
+    title: 'Picks up where you left off',
+    text: 'Conversations are saved, so a follow-up like “now make it a chart” keeps its context.',
   },
 ];
 
@@ -99,9 +94,8 @@ export function Product() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionTitle
           id="product-heading"
-          eyebrow="Product"
-          title="An assistant that does the work, not just the explaining"
-          description="Most AI tools tell you which formula to write. Xelora opens the workbook and makes the change, then shows you what it did."
+          title="It does the work, not just the explaining"
+          description="Instead of telling you which formula to write, Xelora makes the change in your workbook and shows you where it is."
         />
         <div className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-xelora-border bg-xelora-border sm:grid-cols-2 lg:grid-cols-3">
           {capabilities.map(({ icon: Icon, title, text }) => (
@@ -117,7 +111,7 @@ export function Product() {
           <div className="flex-1">
             <h3 className="text-base font-semibold text-xelora-text">Reusable workflows</h3>
             <p className="mt-1 text-sm leading-relaxed text-xelora-text-secondary">
-              Save a multi-step process, such as a monthly clean-up and summary, and run it again with one click.
+              Save a multi-step process, such as a monthly clean-up and summary, and run it again whenever you need it.
               Start from ready-made templates for cleaning, reporting and formatting.
             </p>
           </div>
@@ -144,9 +138,8 @@ export function Examples() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionTitle
           id="examples-heading"
-          eyebrow="Examples"
           title="Say it the way you would to a colleague"
-          description="No formulas or menus to learn. These are the kinds of requests Xelora handles every day."
+          description="No formulas or menus to remember. For example:"
         />
         <ul className="mt-12 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {examples.map((example) => (
@@ -169,15 +162,15 @@ const steps = [
   },
   {
     title: 'Install Xelora Desktop',
-    text: 'Download the Windows app and sign in. It connects to your account automatically and runs next to Excel on your PC.',
+    text: 'Download the Windows app and sign in. It works alongside Excel on your PC.',
   },
   {
     title: 'Ask in plain language',
-    text: 'Type what you need in the chat, from the desktop app or any browser. Attach a file or work on the workbook you have open.',
+    text: 'Type what you need. Work on the workbook you have open, or attach a file.',
   },
   {
     title: 'Review the result',
-    text: 'Watch each step as it happens. Xelora verifies the changes, explains what it did, and keeps the conversation for later.',
+    text: 'Watch the steps as they happen, then check the result in Excel.',
   },
 ];
 
@@ -185,7 +178,7 @@ export function HowItWorks() {
   return (
     <section id="how-it-works" className="scroll-mt-20 border-b border-xelora-border bg-xelora-bg-main py-24" aria-labelledby="how-heading">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <SectionTitle id="how-heading" eyebrow="How it works" title="Up and running in a few minutes" />
+        <SectionTitle id="how-heading" title="Up and running in a few minutes" />
         <ol className="mt-12 grid gap-8 md:grid-cols-2 lg:grid-cols-4">
           {steps.map((step, index) => (
             <li key={step.title}>
@@ -197,57 +190,16 @@ export function HowItWorks() {
             </li>
           ))}
         </ol>
-
-        <div className="mt-16 rounded-2xl border border-xelora-border bg-white p-6 sm:p-8">
-          <h3 className="text-base font-semibold text-xelora-text">How the pieces fit together</h3>
-          <div className="mt-6 grid items-stretch gap-4 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
-            <ArchitectureBox
-              icon={Globe}
-              title="Xelora web app"
-              text="Chat, files, history, workflows and billing. In any browser, and inside the desktop app."
-            />
-            <Connector />
-            <ArchitectureBox
-              icon={Cloud}
-              title="Xelora cloud"
-              text="Your account, saved conversations and files, and the AI models. Keys for the AI models stay here."
-            />
-            <Connector />
-            <ArchitectureBox
-              icon={Monitor}
-              title="Xelora Desktop + Excel"
-              text="Runs on your Windows PC and carries out tasks in your copy of Microsoft Excel."
-            />
-          </div>
-        </div>
       </div>
     </section>
-  );
-}
-
-function ArchitectureBox({ icon: Icon, title, text }: { icon: typeof Globe; title: string; text: string }) {
-  return (
-    <div className="rounded-xl border border-xelora-border p-5">
-      <Icon className="h-5 w-5 text-xelora-text" strokeWidth={1.75} aria-hidden="true" />
-      <p className="mt-3 text-sm font-semibold text-xelora-text">{title}</p>
-      <p className="mt-1 text-sm leading-relaxed text-xelora-text-secondary">{text}</p>
-    </div>
-  );
-}
-
-function Connector() {
-  return (
-    <div className="hidden items-center justify-center lg:flex" aria-hidden="true">
-      <ArrowRight className="h-4 w-4 text-xelora-text-muted" />
-    </div>
   );
 }
 
 /* ── Security ─────────────────────────────────────────────────────────── */
 
 const securityPoints = [
-  { icon: Monitor, title: 'Excel work happens on your PC', text: 'Xelora Desktop edits workbooks in your own Excel. Only files you upload are stored in your Xelora workspace.' },
-  { icon: KeyRound, title: 'No AI keys on your computer', text: 'The desktop app uses a device token you can revoke at any time. AI provider keys never leave our servers.' },
+  { icon: Monitor, title: 'Excel work happens on your PC', text: 'Xelora Desktop edits workbooks in your own Excel. Files you upload or save to your workspace are stored in your account.' },
+  { icon: KeyRound, title: 'You manage access', text: 'See every computer signed in to your account and remove any of them at any time.' },
   { icon: Lock, title: 'Private by default', text: 'Your files and conversations are only visible to your account, sent over HTTPS, and can be deleted whenever you choose.' },
 ];
 
@@ -256,7 +208,7 @@ export function Security() {
     <section className="border-b border-xelora-border bg-white py-24" aria-labelledby="security-heading">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-          <SectionTitle id="security-heading" eyebrow="Security" title="Built to be trusted with real work" />
+          <SectionTitle id="security-heading" title="Built to be trusted with real work" />
           <Link href="/security" className="inline-flex items-center gap-1 text-sm font-medium text-xelora-green hover:underline">
             How we protect your data <ArrowRight className="h-4 w-4" />
           </Link>
@@ -282,7 +234,7 @@ export function PricingPreview() {
     <section className="border-b border-xelora-border bg-xelora-bg-main py-24" aria-labelledby="pricing-heading">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-          <SectionTitle id="pricing-heading" eyebrow="Pricing" title="Start free. Upgrade when you are ready." />
+          <SectionTitle id="pricing-heading" title="Start free. Upgrade when you are ready." />
           <Link href="/pricing" className="inline-flex items-center gap-1 text-sm font-medium text-xelora-green hover:underline">
             Compare all plans <ArrowRight className="h-4 w-4" />
           </Link>
@@ -297,7 +249,7 @@ export function PricingPreview() {
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-xelora-text">{plan.name}</h3>
-                  {featured && <span className="rounded-full bg-xelora-success-bg px-2 py-0.5 text-[11px] font-medium text-xelora-green">Most popular</span>}
+                  {featured && <span className="rounded-full bg-xelora-success-bg px-2 py-0.5 text-[11px] font-medium text-xelora-green">Recommended</span>}
                 </div>
                 <p className="mt-4 text-3xl font-semibold tracking-tight text-xelora-text">
                   {plan.monthlyPrice === null ? 'Custom' : plan.monthlyPrice === 0 ? 'Free' : `$${plan.monthlyPrice}`}
@@ -328,11 +280,11 @@ export function PricingPreview() {
 const faqs = [
   {
     q: 'What do I need to use Xelora?',
-    a: 'A Windows 10 or 11 PC with Microsoft Excel (desktop version) installed for workbook tasks. You can chat, ask questions and manage files from any browser.',
+    a: 'A Windows 10 or 11 PC with the desktop version of Microsoft Excel, and an internet connection.',
   },
   {
     q: 'Does Xelora work on a Mac or with Excel Online?',
-    a: 'Not yet. Xelora Desktop drives the Windows version of Excel. The web app works on any computer, but changing workbooks needs the Windows app.',
+    a: 'Not yet. Xelora works with the desktop version of Excel on Windows.',
   },
   {
     q: 'Will Xelora change my workbook without asking?',
@@ -340,7 +292,7 @@ const faqs = [
   },
   {
     q: 'How do I know the result is right?',
-    a: 'Xelora reads the workbook back after each action. Tasks are marked “Completed and verified” only when the check passes; otherwise it says what could not be confirmed so you can review it.',
+    a: 'Xelora checks the workbook after making changes and tells you what it could not confirm. Like any AI tool it can make mistakes, so review important results.',
   },
   {
     q: 'Which file types are supported?',
@@ -360,7 +312,7 @@ export function Faq() {
   return (
     <section className="border-b border-xelora-border bg-white py-24" aria-labelledby="faq-heading">
       <div className="mx-auto grid max-w-6xl gap-12 px-4 sm:px-6 lg:grid-cols-[1fr_2fr] lg:px-8">
-        <SectionTitle id="faq-heading" eyebrow="FAQ" title="Questions, answered" />
+        <SectionTitle id="faq-heading" title="Questions, answered" />
         <div className="divide-y divide-xelora-border border-y border-xelora-border">
           {faqs.map(({ q, a }) => (
             <details key={q} className="group py-5">
@@ -388,7 +340,7 @@ export function ClosingCta() {
             Hand Xelora your next spreadsheet task
           </h2>
           <p className="relative mx-auto mt-4 max-w-xl text-base text-xelora-text-secondary">
-            Free for {site.trialDays} days. Set up takes a few minutes.
+            Free for {site.trialDays} days. No credit card required.
           </p>
           <div className="relative mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Button size="lg" asChild>

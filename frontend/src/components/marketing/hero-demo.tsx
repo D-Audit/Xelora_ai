@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUp, Check, CircleCheck, Loader2, MessageSquare, Pause, Play, Plus, Table2 } from 'lucide-react';
+import { ArrowUp, Check, CircleCheck, MessageSquare, Pause, Play, Plus, Table2 } from 'lucide-react';
 import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { cn } from '@/lib/utils';
 
@@ -104,16 +104,11 @@ function Reveal({ animate, delay = 0, className, children }: { animate: boolean;
   );
 }
 
-/** A task step: spins while running, then turns into a check. */
+/** A task step: appears, then gets its check. */
 function WorkStep({ text, animate, delay = 0 }: { text: string; animate: boolean; delay?: number }) {
   return (
     <Reveal animate={animate} delay={delay} className="flex items-center gap-2 text-[12px] text-xelora-text-secondary">
       <span className="relative h-3.5 w-3.5 shrink-0">
-        {animate && (
-          <span className="xl-fade-out absolute inset-0" style={{ animationDelay: `${delay + 0.8}s` }}>
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-xelora-text-muted" />
-          </span>
-        )}
         <Check className={cn('absolute inset-0 h-3.5 w-3.5 text-xelora-green', animate && 'xl-pop')} style={animate ? { animationDelay: `${delay + 0.8}s` } : undefined} />
       </span>
       {text}

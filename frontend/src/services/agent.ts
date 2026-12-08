@@ -5,6 +5,8 @@
 export interface ChatSummary {
   id: number;
   title: string;
+  /** The server is naming this conversation; ask again shortly. */
+  title_pending?: boolean;
   status: string;
   created_at: string | null;
   completed_at: string | null;

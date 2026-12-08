@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
-  ArrowUp, Check, ChevronDown, CircleAlert, Copy, FileSpreadsheet, Filter, Loader2, ListChecks,
+  ArrowUp, Check, ChevronDown, CircleAlert, FileSpreadsheet, Filter, Loader2, ListChecks,
   Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
 } from 'lucide-react';
 import { useIsDesktop } from '@/lib/is-desktop';
@@ -15,6 +15,7 @@ import { FloatOffer, useAutoFloat } from '@/components/desktop/float-prompts';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { XeloraMark } from '@/components/ui/xelora-loader';
+import { CopyButton, UserMessage } from '@/components/chat/user-message';
 import { Markdown } from '@/components/chat/markdown';
 import {
   startTask, quickChatStream, getTaskProgress, pauseTask, resumeTask,
@@ -175,13 +176,13 @@ export default function AgentPage() {
   const startNewChat = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     setCurrentTaskId(null);
+    setOpeningChatId(null);
     setMessages([]);
     setAttachedFile(null);
     setInput('');
   };
 
   const openChat = async (chatId: number) => {
-    if (openingChatId !== null) return;
     hydratedRouteRef.current = `chat:${chatId}`;
     const requestId = ++chatRequestRef.current;
     setOpeningChatId(chatId);
@@ -237,10 +238,11 @@ export default function AgentPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not open that conversation.');
     } finally {
-      setOpeningChatId(null);
+      if (requestId === chatRequestRef.current) setOpeningChatId(null);
     }
   };
 
+  const routeKey = searchParams.toString();
   useEffect(() => {
     const chatId = Number(searchParams.get('chat'));
     if (Number.isInteger(chatId) && chatId > 0) {
@@ -249,7 +251,7 @@ export default function AgentPage() {
         return;
       }
       if (hydratedRouteRef.current === `chat:${chatId}`) return;
-      openChat(chatId);
+      void openChat(chatId);
       return;
     }
 
@@ -258,7 +260,30 @@ export default function AgentPage() {
       ++chatRequestRef.current;
       startNewChat();
     }
-  }, [searchParams, currentTaskId, messages.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey]);
+
+  // "New chat" must also clear the screen when the address does not change.
+  useEffect(() => {
+    const reset = () => {
+      hydratedRouteRef.current = 'new';
+      ++chatRequestRef.current;
+      startNewChat();
+    };
+    window.addEventListener('xelora:new-chat', reset);
+    return () => window.removeEventListener('xelora:new-chat', reset);
+  }, []);
+
+  // The sidebar's list carries the conversation names.
+  const [titles, setTitles] = useState<Record<number, string>>({});
+  useEffect(() => {
+    const update = (event: Event) => {
+      const chats = (event as CustomEvent<{ id: number; title: string }[]>).detail;
+      setTitles(Object.fromEntries(chats.map((chat) => [chat.id, chat.title])));
+    };
+    window.addEventListener('xelora:chats-loaded', update);
+    return () => window.removeEventListener('xelora:chats-loaded', update);
+  }, []);
 
   const sendMessage = async (text: string, attachment: FileItem | null = attachedFile) => {
     if (!text.trim() || isSending || conversationBusy) return;
@@ -433,7 +458,6 @@ export default function AgentPage() {
   const conversationBusy = messages.some(
     (message) => message.role === 'agent' && (message.status === 'running' || message.status === 'paused')
   );
-  const firstUserText = messages.find((message) => message.role === 'user')?.text;
   const greetingName = user?.name?.split(' ')[0];
 
   const composer = (
@@ -499,7 +523,7 @@ export default function AgentPage() {
         <Menu className="h-4 w-4" />
       </button>
       <p className="min-w-0 truncate text-sm font-medium text-xelora-text">
-        {firstUserText ? firstUserText : ''}
+        {hasMessages && currentTaskId !== null ? titles[currentTaskId] : ''}
       </p>
       <div className="ml-auto flex items-center gap-1.5">
         {desktop ? <LocalAgentBadge /> : <DesktopConnection />}
@@ -542,16 +566,13 @@ export default function AgentPage() {
         <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10 pt-6">
           {messages.map((msg, index) =>
             msg.role === 'user' ? (
-              <div key={msg.id} className="flex flex-col items-end gap-1.5">
-                {msg.attachment && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-xelora-border px-2.5 py-1 text-xs text-xelora-text-secondary">
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-xelora-green" /> {msg.attachment}
-                  </span>
-                )}
-                <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-xelora-surface-2 px-4 py-2.5 text-[15px] leading-7 text-xelora-text">
-                  {msg.text}
-                </div>
-              </div>
+              <UserMessage
+                key={msg.id}
+                text={msg.text}
+                attachment={msg.attachment}
+                busy={isSending || conversationBusy}
+                onResend={(text) => void sendMessage(text, null)}
+              />
             ) : (
               <AgentReply key={msg.id} msg={msg} isLast={index === messages.length - 1} onPauseResume={() => void handlePauseResume(msg)} onRetry={() => retryMessage(msg)} />
             )
@@ -710,7 +731,7 @@ function AgentReply({ msg, isLast, onPauseResume, onRetry }: {
             {msg.status === 'done' && msg.response && (
               <>
                 <Markdown text={displayResponse(msg.response)} sources={msg.sources ?? []} />
-                <CopyButton text={displayResponse(msg.response)} />
+                <div className="-ml-1.5"><CopyButton text={displayResponse(msg.response)} label="Copy reply" /></div>
               </>
             )}
             {msg.sources && msg.sources.length > 0 && (
@@ -761,30 +782,6 @@ function AgentReply({ msg, isLast, onPauseResume, onRetry }: {
         )}
       </div>
     </div>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error('Could not copy the reply.');
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      className="-ml-1.5 flex h-7 w-7 items-center justify-center rounded-md text-xelora-text-muted transition-colors hover:bg-xelora-surface-2 hover:text-xelora-text"
-      aria-label={copied ? 'Copied' : 'Copy reply'}
-      title={copied ? 'Copied' : 'Copy'}
-    >
-      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-    </button>
   );
 }
 

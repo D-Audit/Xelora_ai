@@ -13,13 +13,14 @@ Run with:  uvicorn main:app --reload
 
 import threading
 
-from fastapi import FastAPI, Request, Depends, HTTPException, Header
+from fastapi import BackgroundTasks, FastAPI, Request, Depends, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import agent_link
+import chat_titles
 import config
 import security
 from agent import providers
@@ -726,6 +727,7 @@ def get_progress(task_id: int, jwt_user_id: int | None = Depends(_current_user_i
 
 @app.get("/tasks", dependencies=_AUTH)
 def list_tasks(
+    background_tasks: BackgroundTasks,
     db: Session = Depends(_get_db_optional),
     jwt_user_id: int | None = Depends(_current_user_id_from_jwt),
 ):
@@ -742,10 +744,17 @@ def list_tasks(
         .limit(100)
         .all()
     )
+    # Name the newest unnamed conversations after this response is sent.
+    naming = set()
+    for t in [t for t in tasks if not t.title][:5]:
+        if chat_titles.claim(t.id):
+            background_tasks.add_task(chat_titles.name_conversation, t.id, t.instruction)
+            naming.add(t.id)
     return [
         {
             "id": t.id,
-            "title": (t.instruction[:80] + "…") if len(t.instruction) > 80 else t.instruction,
+            "title": t.title or chat_titles.fallback_title(t.instruction),
+            "title_pending": t.id in naming,
             "status": t.status,
             "created_at": _utc_iso(t.created_at),
             "completed_at": _utc_iso(t.completed_at),

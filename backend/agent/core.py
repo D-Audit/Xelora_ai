@@ -2646,19 +2646,53 @@ def _describe_open_workbook(book: dict) -> str:
     return line + ("\n    sheets: " + "; ".join(sheets) if sheets else "")
 
 
+def _workspace_copy(user_id: int | None, name: str | None) -> str | None:
+    """The desktop's synced copy of an uploaded file, or None.
+
+    Sync names a second upload "Sales (12).xlsx", where 12 is its id, so the
+    highest id is the one uploaded last.
+    """
+    from tools.filesystem import _user_root
+
+    if user_id is None or not name:
+        return None
+    wanted = os.path.basename(name).casefold()
+    stem, suffix = os.path.splitext(wanted)
+    numbered = re.compile(re.escape(stem) + r" \((\d+)\)" + re.escape(suffix))
+    copies = []
+    try:
+        for path in _user_root(user_id).iterdir():
+            match = numbered.fullmatch(path.name.casefold())
+            if path.is_file() and (match or path.name.casefold() == wanted):
+                copies.append((int(match.group(1)) if match else 0, str(path)))
+    except OSError:  # no synced files yet, or the folder cannot be read
+        return None
+    return max(copies)[1] if copies else None
+
+
 def _workbook_choice_context(task: AgentTask) -> str:
     if not task.workbook_choice_pending:
         return ""
     books = task.open_workbooks_snapshot or []
     listing = "\n".join(_describe_open_workbook(book) for book in books) or "- (no workbooks are open)"
     attached = getattr(task, "attached_file_name", None)
-    attached_note = (
-        f"\nThe user attached the file '{attached}' and this request is about it. It is not open in "
-        "Excel. Find it on the PC with find_local_files and open it with open_workbook. If it is not "
-        "on the PC, start a new workbook (select_workbook choice='new') and bring the uploaded copy in "
-        "with import_workspace_file_to_sheet. Do not work in any other workbook.\n"
-        if attached else ""
-    )
+    copy = _workspace_copy(getattr(task, "user_id", None), attached)
+    if copy:
+        attached_note = (
+            f"\nThe user attached the file '{attached}' and this request is about it. Open their "
+            f"uploaded copy with open_workbook using exactly this path: {copy}\nWork in that file itself, "
+            "so every sheet and formula is kept and changes are saved back to their Xelora files. Do not "
+            "search the PC for it and do not work in any other workbook.\n"
+        )
+    elif attached:
+        attached_note = (
+            f"\nThe user attached the file '{attached}' and this request is about it. It is not open in "
+            "Excel. Find it on the PC with find_local_files and open it with open_workbook. If it is not "
+            "on the PC, start a new workbook (select_workbook choice='new') and bring the uploaded copy in "
+            "with import_workspace_file_to_sheet. Do not work in any other workbook.\n"
+        )
+    else:
+        attached_note = ""
     return (
         "\n\nWORKBOOK NOT CHOSEN YET." + attached_note + " OPEN WORKBOOKS in the user's Excel right now:\n" + listing
         + "\nDecide which workbook this request belongs in (see WHICH WORKBOOK) before any other "

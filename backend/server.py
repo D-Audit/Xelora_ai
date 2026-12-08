@@ -31,6 +31,7 @@ from auth import router as auth_router, decode_token  # noqa: E402
 from oauth import router as oauth_router  # noqa: E402
 from billing import router as billing_router  # noqa: E402
 from files import router as files_router  # noqa: E402
+from legal import router as legal_router  # noqa: E402
 from devices import router as devices_router  # noqa: E402
 from agent_link import restore_pending as restore_pending_agent_jobs, router as agent_link_router  # noqa: E402
 from team import router as team_router  # noqa: E402
@@ -52,6 +53,7 @@ app.include_router(team_router)
 app.include_router(notifications_router)
 app.include_router(workflows_router)
 app.include_router(admin_router)
+app.include_router(legal_router)
 
 # Quick chat answers count against each plan's ai_actions_per_month.
 import main as _main  # noqa: E402

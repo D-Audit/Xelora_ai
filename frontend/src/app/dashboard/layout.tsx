@@ -7,6 +7,7 @@ import { useUIStore } from '@/stores/ui-store';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Topbar } from '@/components/dashboard/topbar';
 import { LocalAgentBridge } from '@/components/desktop/local-agent';
+import { TermsGate } from '@/components/legal/terms-gate';
 import { DesktopTitleBar } from '@/components/desktop/title-bar';
 import { isDesktopApp, useIsDesktop, webAppEnabled } from '@/lib/is-desktop';
 import { cn } from '@/lib/utils';
@@ -47,6 +48,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {desktop && <DesktopTitleBar />}
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <LocalAgentBridge />
+      <TermsGate />
       <div className="hidden lg:flex flex-shrink-0">
         <Sidebar collapsed={sidebarCollapsed} />
       </div>

@@ -13,6 +13,10 @@ export const site = {
   privacyEmail: process.env.NEXT_PUBLIC_PRIVACY_EMAIL || process.env.NEXT_PUBLIC_CONTACT_EMAIL || 'donjesuskayiranga@gmail.com',
   address: process.env.NEXT_PUBLIC_LEGAL_ADDRESS || '',
   governingLaw: process.env.NEXT_PUBLIC_GOVERNING_LAW || '',
+  social: {
+    x: 'https://x.com/KDonJesus',
+    instagram: 'https://www.instagram.com/donje_sus12/',
+  },
   legalUpdated: 'October 12, 2026',
   trialDays: 14,
 } as const;
