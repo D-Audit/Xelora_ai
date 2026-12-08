@@ -40,6 +40,8 @@ declare global {
       version: string;
       isDesktopApp: boolean;
       reload: () => void;
+      /** Shortcut that floats Xelora from any app; newer builds only. */
+      globalShortcut?: string;
       setFloatingMode: (enabled: boolean) => Promise<boolean>;
       getFloatingMode: () => Promise<boolean>;
       onFloatingModeChange: (callback: (enabled: boolean) => void) => () => void;

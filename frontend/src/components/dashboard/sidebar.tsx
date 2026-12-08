@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   Activity, Bell, ChevronsUpDown, CircleHelp, CreditCard, Download, Files, History, LayoutTemplate, LogOut,
-  MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen,
+  MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PictureInPicture2, Search, Settings, SquarePen,
   Trash2, Users, Workflow, X,
 } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
@@ -14,6 +14,7 @@ import { useUIStore } from '@/stores/ui-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { XeloraLogo } from '@/components/ui/xelora-logo';
 import { useIsDesktop } from '@/lib/is-desktop';
+import { useAutoFloat } from '@/components/desktop/float-prompts';
 import { deleteChat, listChats } from '@/services/agent';
 import type { ChatSummary } from '@/services/agent';
 import { getNotifications } from '@/services/workspace';
@@ -76,6 +77,7 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const desktop = useIsDesktop();
   const [query, setQuery] = useState('');
+  const [autoFloat, setAutoFloat] = useAutoFloat();
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
@@ -326,6 +328,12 @@ export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
             <DropdownMenuItem asChild><Link href="/dashboard/devices" onClick={close}><MonitorSmartphone className="h-4 w-4" /> Devices</Link></DropdownMenuItem>
             {!desktop && (
               <DropdownMenuItem asChild><Link href="/download" onClick={close}><Download className="h-4 w-4" /> Get Xelora Desktop</Link></DropdownMenuItem>
+            )}
+            {desktop && (
+              <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setAutoFloat(!autoFloat); }} role="menuitemcheckbox" aria-checked={autoFloat}>
+                <PictureInPicture2 className="h-4 w-4" /> Float during Excel tasks
+                <span className="ml-auto text-xs text-xelora-text-muted">{autoFloat ? 'On' : 'Off'}</span>
+              </DropdownMenuItem>
             )}
             <DropdownMenuItem asChild><Link href="/dashboard/help" onClick={close}><CircleHelp className="h-4 w-4" /> Help</Link></DropdownMenuItem>
             <DropdownMenuSeparator />

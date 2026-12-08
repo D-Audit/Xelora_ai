@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, screen, globalShortcut } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +14,10 @@ const WEB_APP_URL = process.env.XELORA_WEB_URL
 
 let mainWindow;
 let floatingModeEnabled = false;
+
+// Works while Excel has the keyboard. Ctrl+Shift+F is not used here: Excel owns it.
+const FLOAT_SHORTCUT = 'CommandOrControl+Alt+X';
+let floatShortcutActive = false;
 
 // ── Sign in with Google/Microsoft in the system browser ───────────────────
 // Google blocks OAuth inside embedded app windows. The app opens the user's
@@ -146,7 +150,10 @@ function createWindow(startUrl = WEB_APP_URL) {
     icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      additionalArguments: [`--xelora-version=${app.getVersion()}`],
+      additionalArguments: [
+        `--xelora-version=${app.getVersion()}`,
+        ...(floatShortcutActive ? [`--xelora-shortcut=${process.platform === 'darwin' ? '⌘⌥X' : 'Ctrl+Alt+X'}`] : []),
+      ],
       nodeIntegration: false,
       contextIsolation: true,
       spellcheck: false,
@@ -268,6 +275,15 @@ function setFloatingMode(enabled, size) {
 app.whenReady().then(() => {
   // Launched by a xelora://open link (Windows passes it on the command line).
   const launchLink = parseDeepLink(process.argv.find((arg) => arg.startsWith(`${PROTOCOL}://`)) || '');
+  floatShortcutActive = globalShortcut.register(FLOAT_SHORTCUT, () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (floatingModeEnabled && mainWindow.isFocused()) {
+      setFloatingMode(false);
+      return;
+    }
+    showMainWindow();
+    setFloatingMode(true);
+  });
   createWindow(launchLink && launchLink.hostname === 'open' ? openLinkTarget(launchLink) : WEB_APP_URL);
   localAgent.init((status) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent:changed', status);
@@ -283,6 +299,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => localAgent.stop());
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

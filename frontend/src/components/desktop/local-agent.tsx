@@ -65,12 +65,12 @@ export function LocalAgentBridge() {
 }
 
 const LABELS: Record<LocalAgentStatus['state'], { text: string; tone: 'ok' | 'busy' | 'bad' }> = {
-  running: { text: 'Excel agent connected', tone: 'ok' },
-  starting: { text: 'Excel agent starting…', tone: 'busy' },
-  stopped: { text: 'Excel agent stopped', tone: 'bad' },
-  error: { text: 'Excel agent restarting…', tone: 'busy' },
-  unpaired: { text: 'Excel agent not connected', tone: 'bad' },
-  unavailable: { text: 'Excel agent unavailable', tone: 'bad' },
+  running: { text: 'Excel connected', tone: 'ok' },
+  starting: { text: 'Connecting to Excel', tone: 'busy' },
+  stopped: { text: 'Excel disconnected', tone: 'bad' },
+  error: { text: 'Reconnecting to Excel', tone: 'busy' },
+  unpaired: { text: 'Excel not connected', tone: 'bad' },
+  unavailable: { text: 'Excel unavailable', tone: 'bad' },
 };
 
 const DOT: Record<'ok' | 'busy' | 'bad', string> = {
@@ -95,9 +95,9 @@ export function LocalAgentBadge() {
   return (
     <span
       title={status.message || label.text}
-      className="flex items-center gap-1.5 rounded-full border border-xelora-border bg-xelora-surface-2 px-3 py-1.5 text-xs font-medium text-xelora-text-secondary"
+      className="flex items-center gap-1.5 px-2 text-xs text-xelora-text-muted"
     >
-      <span className={`h-2 w-2 rounded-full ${DOT[label.tone]}`} aria-hidden="true" />
+      <span className={`h-1.5 w-1.5 rounded-full ${DOT[label.tone]}`} aria-hidden="true" />
       {label.text}
     </span>
   );

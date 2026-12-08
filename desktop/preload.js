@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('xeloraDesktop', {
   // Passed in by main.js; a sandboxed preload cannot read package.json.
   version: (process.argv.find((arg) => arg.startsWith('--xelora-version=')) || '').split('=')[1] || '',
   reload: () => ipcRenderer.send('reload'),
+  // Set only when main.js could register it.
+  globalShortcut: (process.argv.find((arg) => arg.startsWith('--xelora-shortcut=')) || '').split('=')[1] || '',
   isDesktopApp: true,
   setFloatingMode: (enabled) => ipcRenderer.invoke('floating:set', enabled),
   getFloatingMode: () => ipcRenderer.invoke('floating:get'),

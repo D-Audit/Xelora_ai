@@ -6,11 +6,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   ArrowUp, Check, ChevronDown, CircleAlert, Copy, FileSpreadsheet, Filter, Loader2, ListChecks,
-  Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, PictureInPicture2, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
+  Menu, MonitorSmartphone, Paintbrush, Pause, Paperclip, Play, RotateCw, Sigma, Table2, TriangleAlert, X,
 } from 'lucide-react';
 import { useIsDesktop } from '@/lib/is-desktop';
 import { LocalAgentBadge } from '@/components/desktop/local-agent';
 import { useFloatingMode } from '@/components/desktop/use-floating-mode';
+import { FloatOffer, useAutoFloat } from '@/components/desktop/float-prompts';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUIStore } from '@/stores/ui-store';
 import { Markdown } from '@/components/chat/markdown';
@@ -79,14 +80,8 @@ export default function AgentPage() {
   const [attachedFile, setAttachedFile] = useState<FileItem | null>(null);
   const [isAttaching, setIsAttaching] = useState(false);
   const floating = useFloatingMode();
-  const [floatTipDismissed, setFloatTipDismissed] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    try { return window.localStorage.getItem('xelora:float-tip-dismissed') === '1'; } catch { return true; }
-  });
-  const dismissFloatTip = () => {
-    setFloatTipDismissed(true);
-    try { window.localStorage.setItem('xelora:float-tip-dismissed', '1'); } catch { /* storage unavailable */ }
-  };
+  const [autoFloat, setAutoFloat] = useAutoFloat();
+  const autoFloatedRef = useRef<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -107,6 +102,14 @@ export default function AgentPage() {
 
   // Start a sleeping backend booting while the user is still typing.
   useEffect(() => { void fetch('/api/warm', { method: 'POST' }).catch(() => {}); }, []);
+
+  // With "Always float" on, move beside Excel once when a task starts there.
+  const excelTaskId = messages.find((m) => m.role === 'agent' && m.status === 'running' && m.kind === 'task')?.id ?? null;
+  useEffect(() => {
+    if (!excelTaskId || !autoFloat || !floating.available || autoFloatedRef.current === excelTaskId) return;
+    autoFloatedRef.current = excelTaskId;
+    void window.xeloraDesktop?.setFloatingMode(true);
+  }, [excelTaskId, autoFloat, floating.available]);
 
   const refreshChatList = () => window.dispatchEvent(new Event('xelora:chats-updated'));
 
@@ -525,34 +528,6 @@ export default function AgentPage() {
                 </button>
               ))}
             </div>
-            {floating.available && !floating.enabled && !floatTipDismissed && (
-              <div className="mt-6 flex items-start gap-3 rounded-xl border border-xelora-border bg-xelora-bg-main px-4 py-3">
-                <PictureInPicture2 className="mt-0.5 h-4 w-4 shrink-0 text-xelora-text-muted" />
-                <div className="min-w-0 flex-1 text-sm">
-                  <p className="font-medium text-xelora-text">Work side by side with Excel</p>
-                  <p className="mt-0.5 text-xelora-text-secondary">
-                    Float Xelora in a small window on top of Excel and watch every change as it happens. {floating.supportsSizes ? 'Pick small, medium or large, and ' : ''}switch
-                    back any time ({window.xeloraDesktop?.platform === 'darwin' ? '⌘⇧F' : 'Ctrl+Shift+F'}).
-                  </p>
-                  <div className="mt-2.5 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => { floating.toggle(); dismissFloatTip(); }}
-                      className="h-7 rounded-md bg-xelora-text px-2.5 text-xs font-medium text-xelora-surface transition-opacity hover:opacity-90"
-                    >
-                      Float over Excel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={dismissFloatTip}
-                      className="h-7 rounded-md px-2.5 text-xs font-medium text-xelora-text-secondary hover:bg-xelora-surface-2 hover:text-xelora-text"
-                    >
-                      Not now
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -579,6 +554,12 @@ export default function AgentPage() {
             ) : (
               <AgentReply key={msg.id} msg={msg} onPauseResume={() => void handlePauseResume(msg)} onRetry={() => retryMessage(msg)} />
             )
+          )}
+          {excelTaskId && floating.available && !floating.enabled && !autoFloat && (
+            <FloatOffer
+              onFloat={floating.toggle}
+              onAlways={() => { setAutoFloat(true); autoFloatedRef.current = excelTaskId; floating.toggle(); }}
+            />
           )}
           <div ref={bottomRef} />
         </div>
