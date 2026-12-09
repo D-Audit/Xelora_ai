@@ -1990,7 +1990,27 @@ def _foreground_window_evidence(target_handle: int | None, stage: str) -> dict:
     return evidence
 
 
+_ACTIVATE_ATTEMPTS = 4
+
+
 def _activate_excel_window(window) -> bool:
+    """Bring the agent's Excel window forward, patiently.
+
+    The person may be using another window while Xelora works. Windows can
+    refuse a focus change for a moment while they type or click, and that
+    refusal used to fail the action outright. Retrying with short, growing
+    pauses lets the action go through once they pause, without ever sending
+    input to a window other than the agent's own Excel.
+    """
+    for attempt in range(_ACTIVATE_ATTEMPTS):
+        if _activate_excel_window_once(window):
+            return True
+        if attempt < _ACTIVATE_ATTEMPTS - 1:
+            time.sleep(0.5 * (attempt + 1))
+    return False
+
+
+def _activate_excel_window_once(window) -> bool:
     """Ask Windows to foreground the agent's known Excel window.
 
     A backend started by Electron is not normally allowed to steal focus from
@@ -2724,7 +2744,11 @@ def _focus_excel_for_keyboard(expected_window_handle: int | None = None):
             _start_on_fresh_blank_workbook(window)
             time.sleep(0.5)
         if not _activate_excel_window(window):
-            raise RuntimeError("Windows did not allow Excel to become the foreground window.")
+            raise RuntimeError(
+                "Windows did not allow Excel to become the foreground window, usually because the person is "
+                "using another window right now. This is temporary: wait a few seconds and repeat the same "
+                "step; do not switch to a different approach."
+            )
     except RuntimeError:
         raise
     except Exception as exc:

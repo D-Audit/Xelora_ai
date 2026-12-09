@@ -24,7 +24,9 @@ import chat_titles
 import config
 import security
 from agent import providers
-from agent.core import AgentTask, get_task_completion_status, run_task
+from agent.core import (
+    AgentTask, _run_ended_unfinished, build_checkpoint, get_task_completion_status, restore_checkpoint, run_task,
+)
 from agent.reveal import reveal_workflow, progress_snapshot
 from auth import decode_token
 from database import init_db, get_db
@@ -57,6 +59,34 @@ _TASK_EXECUTION_LOCK = threading.Lock()
 def _require_feature(enabled: bool, feature_name: str) -> None:
     if not enabled:
         raise HTTPException(status_code=404, detail=f"{feature_name} is disabled by server configuration.")
+
+
+def _mark_interrupted_tasks() -> None:
+    """After a restart, show runs that were mid-work as paused so they can be resumed.
+
+    Their work journal was saved while they ran (agent.core._save_checkpoint),
+    so Resume, or any message, carries on from there. Runs that a Xelora
+    Desktop agent still holds (an open job) are left alone.
+    """
+    import database
+    if database.SessionLocal is None:
+        return
+    from models import Task
+    db = database.SessionLocal()
+    try:
+        held = set()
+        if config.TASK_EXECUTION == "agent":
+            held = {job.task_id for job in db.query(agent_link.AgentJob)
+                    .filter(agent_link.AgentJob.status.in_(agent_link.OPEN_STATES)).all()}
+        for row in db.query(Task).filter(Task.status == "running").all():
+            if row.id not in held:
+                row.status = "paused"
+        db.commit()
+    except Exception as exc:  # a housekeeping failure must never stop the server starting
+        db.rollback()
+        print(f"Could not mark interrupted tasks: {exc}")
+    finally:
+        db.close()
 
 
 @app.on_event("startup")
@@ -106,6 +136,7 @@ def on_startup():
 
     if config.DATABASE_URL:
         init_db()
+        _mark_interrupted_tasks()
         if config.ENABLE_AUTOMATIONS:
             from automation import get_scheduler
             get_scheduler().start()
@@ -559,6 +590,7 @@ def _start_task_in_background(task, task_id, user_id, user_preferences, *, allow
                             "status": get_task_completion_status(task),
                             "transcript": json.dumps(task.chat_transcript, default=str),
                             "raw_messages": json.dumps(task.messages, default=str),
+                            "checkpoint": json.dumps(build_checkpoint(task), default=str),
                         }
                         if task.is_done:
                             values["completed_at"] = datetime.now(timezone.utc)
@@ -606,7 +638,7 @@ def _reconstruct_task_from_db(task_id: int, db: Session):
     row = db.query(Task).filter(Task.id == task_id).first()
     # A conversation of quick answers only has a transcript and no model history;
     # its next message simply starts a fresh run in the same conversation.
-    if row is None or not (row.raw_messages or row.transcript):
+    if row is None or not (row.raw_messages or row.transcript or row.checkpoint):
         return None
 
     import json
@@ -615,6 +647,15 @@ def _reconstruct_task_from_db(task_id: int, db: Session):
     if row.transcript:
         task.chat_transcript = json.loads(row.transcript)
     task.is_done = True
+    if row.checkpoint:
+        # The run was saved while it worked: a restart or lost connection no
+        # longer loses what it was doing. The next message resumes it.
+        try:
+            restore_checkpoint(task, json.loads(row.checkpoint))
+        except ValueError:
+            pass
+    if row.status in ("running", "paused", "interrupted") and not task.unfinished_work and task.work_journal:
+        task.unfinished_work = True  # the saved status says the run never reached its end
     ACTIVE_TASKS[task_id] = task
     return task
 
@@ -650,15 +691,21 @@ def resume_task(
         # (Linux, no Excel) instead of being handed to the user's desktop.
         task.has_authenticated_user = True
 
+    if not task.is_done and not task.is_paused and agent_link.routes_to_agent(task):
+        agent_link.release_if_silent(task.user_id)  # its PC went silent: close the run, keep its journal
     if not task.is_done and not task.is_paused:
         raise HTTPException(status_code=409, detail="This conversation is still processing the previous message.")
-    if not req.correction and task.is_done:
+    correction = req.correction
+    if not correction and task.is_done and getattr(task, "unfinished_work", False):
+        # Resume pressed on a run that was cut off: carry on with what it was doing.
+        correction = "Please carry on from where you stopped."
+    if not correction and task.is_done:
         raise HTTPException(status_code=400, detail="Send a message to continue a completed conversation.")
 
     user_prefs = get_all_preferences(db, task.user_id) if (db and task.user_id) else {}
     # A reply to a proposed plan ("Confirm", "Continue") always goes to the agent.
-    replying_to_plan = bool(task.awaiting_approval)
-    task.resume(correction=req.correction)
+    replying_to_plan = bool(task.awaiting_approval) or _run_ended_unfinished(task) or bool(getattr(task, "unfinished_work", False))
+    task.resume(correction=correction)
     if db is not None:
         from models import Task
         db.query(Task).filter_by(id=task_id).update({"status": "running"})

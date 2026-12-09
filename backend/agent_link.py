@@ -60,7 +60,7 @@ CLOUD_OWNED = frozenset({"user_id", "has_authenticated_user"})
 PROGRESS_FIELDS = (
     "structured_steps", "progress_log", "is_done", "is_paused", "final_response",
     "recovery_state", "awaiting_approval", "awaiting_answer", "chat_transcript", "instruction",
-    "live_status",
+    "live_status", "work_journal",
 )
 
 
@@ -291,10 +291,10 @@ def running_jobs(user_id: int) -> int:
         db.close()
 
 
-def _expire_stale(db, user_id: int) -> None:
+def _expire_stale(db, user_id: int, stale_after: float = STALE_AFTER_SECONDS) -> None:
     from main import ACTIVE_TASKS
 
-    cutoff = datetime.fromtimestamp(time.time() - STALE_AFTER_SECONDS, timezone.utc).replace(tzinfo=None)
+    cutoff = datetime.fromtimestamp(time.time() - stale_after, timezone.utc).replace(tzinfo=None)
     stale = db.query(AgentJob).filter(AgentJob.user_id == user_id, AgentJob.status == CLAIMED,
                                       AgentJob.updated_at < cutoff).all()
     for job in stale:
@@ -307,6 +307,27 @@ def _expire_stale(db, user_id: int) -> None:
             _persist(job.task_id, task, "failed")
     if stale:
         db.commit()
+
+
+USER_RESUME_STALE_SECONDS = 2 * 60
+
+
+def release_if_silent(user_id: int) -> None:
+    """Give up a run whose desktop agent has been silent for a couple of minutes.
+
+    Called when the user sends a message to a conversation that still shows as
+    working. Agents push every second, so a long silence means the PC slept or
+    lost its connection; the run is closed with its work journal saved, and the
+    user's message resumes it. Waiting for the 10 minute sweep (which only runs
+    when some agent polls) could leave the chat stuck on "still processing".
+    """
+    if database.SessionLocal is None:
+        return
+    db = _session()
+    try:
+        _expire_stale(db, user_id, USER_RESUME_STALE_SECONDS)
+    finally:
+        db.close()
 
 
 def _claim(user_id: int, wait_seconds: float) -> dict | None:
@@ -471,12 +492,48 @@ def push(task_id: int, req: PushRequest, user_id: int = Depends(require_agent)):
 
     if req.final:
         _persist(task_id, task, get_task_completion_status(task))
+    else:
+        _save_progress_notes(task_id, task)
     return {"pause_requested": pause_requested}
+
+
+_CHECKPOINT_EVERY_SECONDS = 5.0
+_checkpoint_saved: dict[int, float] = {}
+
+
+def _save_progress_notes(task_id: int, task) -> None:
+    """Keep the run's work journal and chat saved while the desktop agent works.
+
+    If the PC sleeps or the connection drops, the cloud still holds what the
+    run had done, so the user's next message resumes it instead of starting
+    over. Throttled; never allowed to fail a progress push.
+    """
+    if database.SessionLocal is None:
+        return
+    now = time.monotonic()
+    if now - _checkpoint_saved.get(task_id, -1e9) < _CHECKPOINT_EVERY_SECONDS:
+        return
+    _checkpoint_saved[task_id] = now
+    try:
+        from agent.core import build_checkpoint
+        from models import Task
+        db = database.SessionLocal()
+        try:
+            db.query(Task).filter_by(id=task_id).update({
+                "checkpoint": json.dumps(build_checkpoint(task, refresh=False), default=str),
+                "transcript": json.dumps(task.chat_transcript, default=str),
+            })
+            db.commit()
+        finally:
+            db.close()
+    except Exception as exc:
+        print(f"Could not save progress notes for task {task_id}: {exc}")
 
 
 def _persist(task_id: int, task, status_value: str) -> None:
     if database.SessionLocal is None:
         return
+    from agent.core import build_checkpoint
     from models import Task
     db = database.SessionLocal()
     try:
@@ -484,6 +541,7 @@ def _persist(task_id: int, task, status_value: str) -> None:
             "status": status_value,
             "transcript": json.dumps(task.chat_transcript, default=str),
             "raw_messages": json.dumps(task.messages, default=str),
+            "checkpoint": json.dumps(build_checkpoint(task, refresh=False), default=str),
         }
         if task.is_done:
             values["completed_at"] = _now()

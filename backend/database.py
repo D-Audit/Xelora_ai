@@ -24,6 +24,7 @@ def _upgrade_task_schema() -> None:
     missing_columns = {
         "transcript": "TEXT",
         "raw_messages": "TEXT",
+        "checkpoint": "TEXT",
         "workbook_name": "VARCHAR",
         "title": "VARCHAR",
         "is_read": "BOOLEAN NOT NULL DEFAULT FALSE",

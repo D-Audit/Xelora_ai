@@ -45,6 +45,9 @@ class Task(Base):
     completed_at = Column(DateTime, nullable=True)
     transcript = Column(Text, nullable=True)
     raw_messages = Column(Text, nullable=True)
+    # Work journal saved while a task runs (agent.core.build_checkpoint), so a
+    # run cut off by a restart or lost connection can be resumed.
+    checkpoint = Column(Text, nullable=True)
     workbook_name = Column(String, nullable=True)
     is_read = Column(Boolean, default=False, nullable=False)
 

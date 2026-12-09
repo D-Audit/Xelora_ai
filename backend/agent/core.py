@@ -183,6 +183,13 @@ class AgentTask:
         self.messages = [{"role": "user", "content": instruction}]
         self.is_paused = False
         self.is_done = False
+        # Compact record of what this run has already done, kept current while
+        # it works and saved with the chat. It is what lets a run that was cut
+        # off (PC asleep, connection lost, app closed) pick up where it left
+        # off instead of starting from nothing. See update_work_journal().
+        self.work_journal = []
+        # True when the last run of this conversation stopped before finishing.
+        self.unfinished_work = False
         self.progress_log = []
         self.structured_steps = []
         self.execution_plan = None
@@ -290,6 +297,8 @@ class AgentTask:
         self.is_paused = True
 
     def resume(self, correction: str = None):
+        if _run_ended_unfinished(self):
+            self.unfinished_work = True
         self.is_paused = False
         self.is_done = False
         self.final_response = None
@@ -299,7 +308,17 @@ class AgentTask:
             # not a replacement task. Keeping the original instruction is
             # important for deterministic execution and for an accurate task
             # record. A substantive follow-up remains a new active request.
-            if getattr(self, "awaiting_answer", False):
+            if (getattr(self, "unfinished_work", False)
+                    and not getattr(self, "awaiting_answer", False)
+                    and not self.awaiting_approval):
+                # The previous run was cut off or stopped short (PC asleep,
+                # connection lost, app closed). Whatever the user says now
+                # ("continue", a correction, even something unrelated) is read
+                # by the model with the original request and the record of
+                # finished work in front of it. No word list decides this.
+                self.messages = [{"role": "user", "content": _interrupted_work_brief(self, correction)}]
+                self.unfinished_work = False
+            elif getattr(self, "awaiting_answer", False):
                 # The reply answers the agent's own ask_user question: keep the
                 # original request and tool history, add the answer, continue.
                 self.awaiting_answer = False
@@ -376,6 +395,7 @@ class AgentTask:
                     self.defer_excel_until_approval = _requires_explicit_plan_approval(correction)
                     self.awaiting_approval = self.defer_excel_until_approval
                     self.started_in_execution_mode = not self.awaiting_approval
+                    self.work_journal = []  # a new request starts a new record of work
                     # Fresh tool history, but the model still sees what was said
                     # before, so "make it bold" or "do the same for March" work.
                     self.messages = [{"role": "user", "content": conversation_context(self.chat_transcript) + correction}]
@@ -407,6 +427,7 @@ class AgentTask:
             self.successful_action_signatures = set()
             self.visual_checkpoints = []
             self.visual_checkpoint_unavailable = False
+            self._journal_seen = 0
             self.chat_transcript.append({"role": "user", "text": correction})
         # Progress tracking belongs to one run. Carried over, the counters
         # from the previous turn (and the minutes the user spent typing)
@@ -1899,6 +1920,16 @@ PARALLEL_SAFE_TOOLS = frozenset({
 # The same call (tool + identical arguments) failing this many times is a
 # loop, not bad luck: it is refused and the model must change its approach.
 MAX_IDENTICAL_FAILURES = 2
+# Text vision/ui_control.py puts in the error when Windows will not hand Excel
+# the foreground because the person is using another window. That is the user
+# working alongside Xelora, not a failed approach: it is never counted toward
+# the repeated-failure block or the no-progress stop, so the same step is
+# simply tried again.
+USER_BUSY_MARKER = "using another window right now"
+
+
+def _is_user_busy_failure(result) -> bool:
+    return isinstance(result, dict) and USER_BUSY_MARKER in str(result.get("error") or "")
 
 
 def _polish_workbook_layout(task) -> list[str]:
@@ -2800,6 +2831,143 @@ def _stop_for_user_answer(task: AgentTask, tool_call) -> None:
     task.log_step(f"❓ {question}")
 
 
+_JOURNAL_MAX_ENTRIES = 60
+_JOURNAL_ENTRY_CHARS = 200
+
+
+def _journal_text(value, limit: int = 120) -> str:
+    text = " ".join(str(value if isinstance(value, str) else json.dumps(value, default=str)).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def update_work_journal(task) -> None:
+    """Append the steps taken since the last call to ``task.work_journal``.
+
+    Called every turn while a task runs. Only what changed the work is kept
+    (edits, failures, questions), not every read, so the record stays small
+    enough to be saved and sent to the model after an interruption.
+    """
+    steps = task.structured_steps
+    seen = min(getattr(task, "_journal_seen", 0), len(steps))
+    for step in steps[seen:]:
+        kind = step.get("type")
+        if kind == "action":
+            result = step.get("result") if isinstance(step.get("result"), dict) else {}
+            name = step.get("tool_name")
+            ok = step.get("status") == "success" and result.get("verified") is True
+            if ok and name in _OBSERVATION_TOOL_NAMES:
+                continue
+            entry = f"{'done' if ok else 'NOT VERIFIED'}: {name} {_journal_text(step.get('input') or {})}"
+            if not ok:
+                entry += f" -> {_journal_text(result.get('verification_note') or result.get('error') or 'no details', 80)}"
+        elif kind == "question":
+            entry = f"asked the user: {_journal_text(step.get('text'), 100)}"
+        else:
+            continue
+        task.work_journal.append(entry[:_JOURNAL_ENTRY_CHARS])
+    task._journal_seen = len(steps)
+    if len(task.work_journal) > _JOURNAL_MAX_ENTRIES:
+        del task.work_journal[: len(task.work_journal) - _JOURNAL_MAX_ENTRIES]
+
+
+def _run_ended_unfinished(task) -> bool:
+    """Whether the last run stopped before it finished, with work worth resuming.
+
+    A paused run, or one that ended with an INCOMPLETE notice after doing some
+    work. Plain conversations, questions awaiting an answer and completed
+    tasks are not unfinished.
+    """
+    if getattr(task, "awaiting_answer", False) or task.awaiting_approval or not task.work_journal:
+        return False
+    if task.is_paused and not task.is_done:
+        return True
+    return (task.is_done and not getattr(task, "answered_conversationally", False)
+            and str(task.final_response or "").lstrip().upper().startswith("INCOMPLETE:"))
+
+
+_CHECKPOINT_MIN_INTERVAL_SECONDS = 4.0
+
+
+def _save_checkpoint(task, db, db_task_id) -> None:
+    """Write the work journal and chat so far to the database (at most every few seconds).
+
+    Only when this process owns the database (the cloud server running the
+    task itself). The Xelora Desktop agent has no database: it pushes the
+    journal to the cloud with its progress, and the cloud saves it
+    (agent_link.push). Never allowed to interrupt the work.
+    """
+    update_work_journal(task)
+    if db is None or db_task_id is None:
+        return
+    now = _time.monotonic()
+    if now - getattr(task, "_checkpoint_saved_at", -1e9) < _CHECKPOINT_MIN_INTERVAL_SECONDS:
+        return
+    task._checkpoint_saved_at = now
+    try:
+        from models import Task
+        db.query(Task).filter_by(id=db_task_id).update({
+            "checkpoint": json.dumps(build_checkpoint(task), default=str),
+            "transcript": json.dumps(task.chat_transcript, default=str),
+        })
+        db.commit()
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        task.log_step(f"Could not save progress notes: {exc}")
+
+
+def build_checkpoint(task, refresh: bool = True) -> dict:
+    """What must survive a restart for the task to be resumed: saved with the chat.
+
+    ``refresh=False`` saves the journal as it is. The cloud copy of a task run by
+    Xelora Desktop mirrors the agent's journal and must not rebuild it.
+    """
+    if refresh:
+        update_work_journal(task)
+    waiting_on_user =task.awaiting_approval or getattr(task, "awaiting_answer", False)
+    unfinished = not waiting_on_user and not getattr(task, "answered_conversationally", False) and (
+        not task.is_done or _run_ended_unfinished(task) or bool(getattr(task, "unfinished_work", False))
+    )
+    return {
+        "instruction": task.instruction,
+        "journal": list(task.work_journal[-_JOURNAL_MAX_ENTRIES:]),
+        "unfinished": unfinished,
+        "workbook_name": task.workbook_name,
+    }
+
+
+def restore_checkpoint(task, checkpoint) -> None:
+    """Reload a saved checkpoint into a task rebuilt after a restart."""
+    if not isinstance(checkpoint, dict):
+        return
+    journal = checkpoint.get("journal")
+    if isinstance(journal, list):
+        task.work_journal = [str(entry)[:_JOURNAL_ENTRY_CHARS] for entry in journal][-_JOURNAL_MAX_ENTRIES:]
+    if checkpoint.get("instruction"):
+        task.instruction = str(checkpoint["instruction"])
+    task.unfinished_work = bool(checkpoint.get("unfinished"))
+
+
+def _interrupted_work_brief(task, reply: str) -> str:
+    """The message that hands an interrupted task back to the model."""
+    done = "\n".join(f"- {entry}" for entry in task.work_journal[-_JOURNAL_MAX_ENTRIES:]) or "- (nothing recorded)"
+    return (
+        "Your previous run on this conversation was cut off before it finished (the PC may have gone to "
+        "sleep, the connection dropped, or the app was closed). Here is what you were working on.\n\n"
+        f"Original request:\n{task.instruction}\n\n"
+        + (f"Workbook this conversation was working on: {task.workbook_name}\n\n" if task.workbook_name else "")
+        + f"Work recorded before the interruption (oldest first):\n{done}\n\n"
+        f"The user now says: {reply}\n\n"
+        "If the user wants you to carry on (in any words), continue the original request from where it "
+        "stopped: first inspect the live workbook to see what is really there, do not redo anything that is "
+        "already in place and verified, then finish what is left. If they changed or corrected the request, "
+        "apply that. If their message is clearly a different request, do that instead.\n\n"
+        + conversation_context(task.chat_transcript, limit=4).replace("Current request: ", "").rstrip()
+    )
+
+
 def conversation_context(transcript: list[dict], limit: int = 8, chars: int = 700) -> str:
     """The recent conversation, rendered as context to prefix a new request.
 
@@ -3080,6 +3248,9 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
             return task
 
     while not task.is_done and not task.is_paused:
+        # Keep the record of finished work current and saved, so an
+        # interruption between here and the end of the run loses nothing.
+        _save_checkpoint(task, db, db_task_id)
         if steps_taken >= config.MAX_STEPS_PER_TASK:
             task.log_step("⚠️ Reached the maximum number of steps for this task. Stopping for safety.")
             task.is_done = True
@@ -3914,7 +4085,12 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                             file_access_authorized=bool(getattr(task, "has_authenticated_user", False)),
                             cua_observed_targets=task.cua_observed_targets,
                         )
-                if (isinstance(result, dict) and result.get("verified") is False
+                if _is_user_busy_failure(result):
+                    task.live_status = "Waiting for you to finish what you're doing in another window"
+                    task.log_step("The person is using another window; the same step will be retried shortly.")
+                    task._turns_without_progress = 0  # waiting for the user is not a stall
+                    _time.sleep(3)  # give them a moment to finish before the same step is tried again
+                elif (isinstance(result, dict) and result.get("verified") is False
                         and result.get("status") != "repeated_failure_blocked"):
                     task.identical_failures[action_signature] = task.identical_failures.get(action_signature, 0) + 1
                     # A failed step means the request is harder than it looked:
@@ -4038,7 +4214,7 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                         task.log_step(
                             "Excel window lost. Stopping this task without sending recovery shortcuts or opening another workbook."
                         )
-                elif _should_schedule_codegen_fallback(tool_name, result, execution_layer):
+                elif not _is_user_busy_failure(result) and _should_schedule_codegen_fallback(tool_name, result, execution_layer):
                     _schedule_codegen_fallback(task, tool_name, tool_input, result)
                     status = "fallback_pending"
                     task.set_recovery_state(
@@ -4054,8 +4230,10 @@ def run_task(task: AgentTask, db=None, db_task_id: int = None, user_preferences:
                 else:
                     retry_key = _action_recovery_key(tool_name, tool_input) or action_signature
                     retries_so_far = task.retry_counts.get(retry_key, 0)
-                    if retries_so_far < config.MAX_RETRIES_PER_ACTION:
-                        task.retry_counts[retry_key] = retries_so_far + 1
+                    user_busy = _is_user_busy_failure(result)
+                    if user_busy or retries_so_far < config.MAX_RETRIES_PER_ACTION:
+                        if not user_busy:
+                            task.retry_counts[retry_key] = retries_so_far + 1
                         status = "retried"
                         task.set_recovery_state(
                             "retry_pending",
