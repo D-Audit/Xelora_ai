@@ -6,13 +6,15 @@
   <style>
     html, body { height: 100%; margin: 0; }
     /* The window's own background colour (main.js) shows through, so light and dark both match. */
-    body { display: flex; align-items: center; justify-content: center; background: transparent; -webkit-app-region: drag; }
+    body { display: flex; align-items: center; justify-content: center; background: transparent; }
     g { transform-box: fill-box; transform-origin: center; animation: tile 1.4s ease-in-out infinite both; }
     @keyframes tile { 0%, 70%, 100% { opacity: 0.3; transform: scale(0.82); } 35% { opacity: 1; transform: scale(1); } }
     @media (prefers-reduced-motion: reduce) { g { animation: none; } }
   </style>
 </head>
 <body>
+  <!-- Only this strip moves the window: a full-page drag area can linger and swallow clicks on the next page. -->
+  <div style="position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag"></div>
   <svg width="64" height="64" viewBox="0 0 32 32" fill="none" role="img" aria-label="Loading Xelora">
     <g>
       <rect x="1" y="1" width="14" height="14" rx="3" fill="#0B5D46" />

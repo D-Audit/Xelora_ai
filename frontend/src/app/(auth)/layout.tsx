@@ -9,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <XeloraLogo size="sm" />
         </Link>
       </header>
-      <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-8 sm:items-center sm:pt-0">
+      <main className="[-webkit-app-region:no-drag] flex flex-1 items-start justify-center px-4 pb-16 pt-8 sm:items-center sm:pt-0">
         <div className="w-full max-w-[400px]">{children}</div>
       </main>
       <footer className="web-only flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-6 py-6 text-xs text-xelora-text-muted">

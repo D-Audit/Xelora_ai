@@ -17,7 +17,6 @@
       height: 100vh;
       padding: 32px;
       text-align: center;
-      -webkit-app-region: drag;
     }
     h1 { font-size: 20px; font-weight: 600; }
     p { margin-top: 8px; max-width: 360px; font-size: 14px; line-height: 1.6; color: #A1A1AA; }
@@ -30,11 +29,11 @@
       padding: 10px 24px;
       font: 500 14px "Segoe UI", system-ui, sans-serif;
       cursor: pointer;
-      -webkit-app-region: no-drag;
     }
   </style>
 </head>
 <body>
+  <div style="position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag"></div>
   <h1>Can’t connect to Xelora</h1>
   <p>Check your internet connection, then try again.</p>
   <button onclick="window.xeloraDesktop.reload()">Try again</button>
