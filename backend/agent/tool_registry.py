@@ -66,6 +66,7 @@ _READ_ONLY_SKILLS = {
     "get_excel_version",
     "list_vba_macros",
     "check_vba_access",
+    "list_power_queries",
     "search_knowledge_base",
     "remember",
 }

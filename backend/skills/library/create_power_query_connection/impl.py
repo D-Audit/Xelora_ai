@@ -5,6 +5,7 @@ metadata and this implementation out of sync - update both together.
 """
 
 from skills.excel_shared import get_active_workbook, normalize, hex_to_rgb  # noqa: F401
+from skills.office_code import workbook_is_saved_to_disk
 
 
 
@@ -24,7 +25,8 @@ def run(connection_name: str, connection_string: str, command_text: str,
             0, connection, dest_range, True, 1,  # 0 = xlSrcExternal
         )
         list_object.Refresh()
-        wb.save()
+        if workbook_is_saved_to_disk(wb):
+            wb.save()  # a never-saved workbook would open a Save As dialog and stall
         return {"connection_name": connection_name, "dest_sheet": dest_sheet_name,
                 "status": "connection_created", "verified": True}
     except Exception as e:

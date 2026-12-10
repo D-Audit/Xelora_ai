@@ -1,13 +1,13 @@
 ---
 name: create_vba_macro
 category: vba
-description: "Adds a new VBA module to the workbook's VBA project and writes a real macro into it. Requires check_vba_access to return trusted: true first, and the workbook should be .xlsm/.xlsb (use save_as_macro_enabled if it's currently .xlsx) or the macro will be silently stripped on the next save."
-source: migrated from skills/excel_vba.py
+description: "Writes a real VBA macro into the workbook's VBA project, after checking it: the code must compile (balanced Sub/If/For/With blocks) and may not run programs, delete files or reach the network, or it is refused with the reason. Creates a standard module named module_name (replacing only a module Xelora made earlier, never one the user wrote), or - with event_target 'ThisWorkbook' or a sheet name - puts event handlers such as Workbook_Open or Worksheet_Change in that object's own code module. Reads the code back from the workbook as proof. Requires check_vba_access to return trusted: true first; the workbook must be saved as .xlsm/.xlsb (save_as_macro_enabled) or the macro is silently stripped on the next save."
+source: migrated from skills/excel_vba.py, extended with source checks and read-back
 ---
 
 # create_vba_macro
 
-Adds a new VBA module to the workbook's VBA project and writes a real macro into it. Requires check_vba_access to return trusted: true first, and the workbook should be .xlsm/.xlsb (use save_as_macro_enabled if it's currently .xlsx) or the macro will be silently stripped on the next save.
+Writes a real VBA macro into the workbook's VBA project, after checking it. The code must compile and may not run programs, delete files or reach the network. Reads the code back from the workbook as proof. Requires check_vba_access to return trusted: true first, and the workbook must be saved as .xlsm/.xlsb (save_as_macro_enabled).
 
 ## Input schema
 
@@ -16,11 +16,16 @@ Adds a new VBA module to the workbook's VBA project and writes a real macro into
   "type": "object",
   "properties": {
     "module_name": {
-      "type": "string"
+      "type": "string",
+      "description": "Name for the new standard module: letters, digits and underscores, starting with a letter, at most 31 characters, e.g. 'Report_Macros'. Pick a distinct name; an existing module that Xelora did not create is never overwritten. Ignored when event_target is given."
     },
     "vba_code": {
       "type": "string",
-      "description": "Full VBA source, e.g. 'Sub MyMacro()\\n ... \\nEnd Sub'"
+      "description": "Full VBA source with at least one Sub or Function, e.g. 'Sub MyMacro()\\n ... \\nEnd Sub'. Do not use Shell, Kill, SendKeys, web requests or Declare."
+    },
+    "event_target": {
+      "type": "string",
+      "description": "Optional. 'ThisWorkbook' or a sheet name: put the code (event handlers such as Workbook_Open, Worksheet_Change, Worksheet_SelectionChange) in that object's own code module instead of a new standard module. A handler with the same name there is replaced."
     }
   },
   "required": [

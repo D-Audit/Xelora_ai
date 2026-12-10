@@ -2382,6 +2382,10 @@ _CODEGEN_FALLBACK_EXCLUDED_SKILLS = _OBSERVATION_TOOL_NAMES | {
     "run_macro",
     "open_workbook",
     "save_as_macro_enabled",
+    "add_macro_button",
+    "create_power_query",
+    "refresh_power_query",
+    "list_power_queries",
 }
 
 _CODEGEN_FALLBACK_PREFLIGHT_STATUSES = {
@@ -2403,6 +2407,16 @@ _CODEGEN_FALLBACK_PREFLIGHT_STATUSES = {
     "refused",
     "spill_area_blocked",
     "trust_not_enabled",
+    "vba_blocked",
+    "vba_syntax_problem",
+    "invalid_module_name",
+    "module_exists",
+    "macro_not_found",
+    "needs_confirmation",
+    "m_code_problem",
+    "invalid_query_name",
+    "destination_not_empty",
+    "power_query_unavailable",
     "whole_column_reference_blocked",
 }
 
