@@ -276,7 +276,7 @@ OPENROUTER_TOTAL_TIMEOUT_SECONDS = int(
 # there. Excel tasks try OPENAI_MODEL_CHAIN in order; the first entry is the
 # agent's main model, later ones are used only when it is unavailable.
 OPENAI_MODEL_CHAIN = [
-    m.strip() for m in os.getenv("OPENAI_MODEL_CHAIN", "gpt-6.2-sol,gpt-6.1-sol").split(",") if m.strip()
+    m.strip() for m in os.getenv("OPENAI_MODEL_CHAIN", "gpt-5.4,gpt-5.2").split(",") if m.strip()
 ]
 # Reasoning effort for Excel task turns (e.g. low, medium, high); empty uses
 # the model's default. A model that does not take the setting ignores it.
@@ -413,7 +413,7 @@ QUICK_CHAT_CLAUDE_MODEL = os.getenv("QUICK_CHAT_CLAUDE_MODEL", "claude-sonnet-4-
 QUICK_CHAT_GEMINI_MODEL = os.getenv("QUICK_CHAT_GEMINI_MODEL", "gemini-2.5-flash-lite")
 # Quick chat on GPT: a fast model at low reasoning effort; on failure it tries
 # OPENAI_MODEL_CHAIN next. Reasoning shares the output budget, hence its own.
-QUICK_CHAT_OPENAI_MODEL = os.getenv("QUICK_CHAT_OPENAI_MODEL", "gpt-6.2-sol")
+QUICK_CHAT_OPENAI_MODEL = os.getenv("QUICK_CHAT_OPENAI_MODEL", "gpt-5.4-mini")
 QUICK_CHAT_OPENAI_REASONING_EFFORT = os.getenv("QUICK_CHAT_OPENAI_REASONING_EFFORT", "low").strip().lower()
 QUICK_CHAT_OPENAI_MAX_OUTPUT_TOKENS = int(os.getenv("QUICK_CHAT_OPENAI_MAX_OUTPUT_TOKENS", "4000"))
 # The call that also decides "answer it myself, or hand it to the desktop agent"
